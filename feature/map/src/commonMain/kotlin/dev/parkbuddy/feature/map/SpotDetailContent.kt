@@ -304,6 +304,21 @@ private fun CurrentStateCard(state: SpotDetailState) {
       }
     }
 
+    is ParkingRestrictionState.Unknown -> {
+      StateCard(
+        icon = ParkBuddyIcons.Warning,
+        accentColor = Goldenrod,
+        title = "RULES UNKNOWN",
+        details =
+          buildList {
+            add("Parking rules" to "Not confirmed")
+            upcoming?.let { add("Known next: ${it.label}" to "") }
+          },
+        segments = state.timelineSegments,
+        currentMinute = state.currentMinute,
+      )
+    }
+
     is ParkingRestrictionState.Unrestricted -> {
       if (isImminent && upcoming != null) {
         StateCard(

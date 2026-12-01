@@ -13,6 +13,11 @@ sealed class ParkingRestrictionState {
   /** No restrictions apply (except maybe street cleaning). */
   data class Unrestricted(override val nextCleaning: Instant?) : ParkingRestrictionState()
 
+  /**
+   * The app has auxiliary data for this span, but no source that proves the active parking rule.
+   */
+  data class Unknown(override val nextCleaning: Instant?) : ParkingRestrictionState()
+
   /** User is in their permit zone, only street cleaning applies. */
   data class PermitSafe(override val nextCleaning: Instant?) : ParkingRestrictionState()
 

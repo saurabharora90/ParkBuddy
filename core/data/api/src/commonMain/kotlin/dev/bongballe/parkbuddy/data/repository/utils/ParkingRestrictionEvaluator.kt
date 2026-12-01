@@ -60,6 +60,10 @@ object ParkingRestrictionEvaluator {
 
     // No active interval: check what's coming up next.
     if (activeInterval == null) {
+      if (!spot.hasKnownParkingRules && spot.timeline.isEmpty()) {
+        return ParkingRestrictionState.Unknown(nextCleaning)
+      }
+
       val nextInterval = findNextInterval(spot.timeline, currentTime, zone)
       if (nextInterval != null) {
         val (startInstant, interval) = nextInterval
