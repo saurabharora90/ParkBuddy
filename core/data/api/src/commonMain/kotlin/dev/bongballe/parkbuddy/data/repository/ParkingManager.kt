@@ -213,13 +213,17 @@ class ParkingManager(
     val second = candidates.getOrNull(1)
     val competingCenterline = candidates.firstOrNull { candidate ->
       candidate.spot.sweepingCnn != best.spot.sweepingCnn &&
-        candidate.centerlineDistanceMeters != null &&
-        best.centerlineDistanceMeters != null
+        candidate.centerlineDistanceMeters != null
     }
+    val bestCenterlineDistance = best.centerlineDistanceMeters
+    val centerlineGap =
+      competingCenterline?.centerlineDistanceMeters?.let { competingDistance ->
+        bestCenterlineDistance?.let { competingDistance - it }
+      }
     if (
       competingCenterline != null &&
-        competingCenterline.centerlineDistanceMeters!! - best.centerlineDistanceMeters!! <=
-          competingCenterlineAmbiguityThreshold(location)
+        centerlineGap != null &&
+        centerlineGap <= competingCenterlineAmbiguityThreshold(location)
     ) {
       log.d {
         "decideParkingMatch: decision=ambiguous, reason=competing_centerline, " +
