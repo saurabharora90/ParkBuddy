@@ -1,0 +1,64 @@
+name: ParkBuddy
+options:
+  bundleIdPrefix: dev.parkbuddy
+  deploymentTarget:
+    iOS: "18.0"
+  xcodeVersion: "16.0"
+
+settings:
+  base:
+    DEVELOPMENT_TEAM: ""
+
+targets:
+  ParkBuddy:
+    type: application
+    platform: iOS
+    sources:
+      - path: iosApp
+        excludes:
+          - "**/.DS_Store"
+    info:
+      path: iosApp/Info.plist
+      properties:
+        UILaunchScreen: {}
+        CFBundleDisplayName: ParkBuddy
+        BGTaskSchedulerPermittedIdentifiers:
+          - dev.parkbuddy.datarefresh
+        NSLocationWhenInUseUsageDescription: "ParkBuddy needs your location to find nearby parking spots and log where you parked."
+        NSLocationAlwaysAndWhenInUseUsageDescription: "ParkBuddy uses your location in the background to automatically detect when you park."
+        CADisableMinimumFrameDurationOnPhone: true
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+    settings:
+      base:
+        FRAMEWORK_SEARCH_PATHS: "$(SRCROOT)/../composeApp/build/bin/iosSimulatorArm64/debugFramework"
+        OTHER_LINKER_FLAGS: "-ObjC"
+        INFOPLIST_FILE: iosApp/Info.plist
+    dependencies:
+      - framework: ../composeApp/build/bin/iosSimulatorArm64/debugFramework/ParkBuddyShared.framework
+        embed: false
+    preBuildScripts:
+      - name: "Build KMP Framework"
+        script: |
+          if [ "YES" = "$OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED" ]; then
+            echo "Skipping Gradle build task invocation due to OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED"
+            exit 0
+          fi
+          export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home -v 21 2>/dev/null || echo /opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home)}"
+          export PATH="$JAVA_HOME/bin:/opt/homebrew/bin:$PATH"
+          cd "$SRCROOT/.."
+          ./gradlew :composeApp:linkDebugFrameworkIosSimulatorArm64
+        basedOnDependencyAnalysis: false
+    postCompileScripts:
+      - name: "Sync Compose Resources"
+        script: |
+          if [ "YES" = "$OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED" ]; then
+            echo "Skipping Gradle build task invocation due to OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED"
+            exit 0
+          fi
+          export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home -v 21 2>/dev/null || echo /opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home)}"
+          export PATH="$JAVA_HOME/bin:/opt/homebrew/bin:$PATH"
+          cd "$SRCROOT/.."
+          ./gradlew :composeApp:syncComposeResourcesForIos
+        basedOnDependencyAnalysis: false
