@@ -35,9 +35,31 @@ class IosReminderNotificationManagerImpl : ReminderNotificationManager {
     )
   }
 
+  override fun sendParkingMatchConfirmationNotification(
+    candidates: List<ParkingConfirmationCandidate>,
+    detectedLocation: dev.bongballe.parkbuddy.model.Location,
+  ) {
+    val body =
+      candidates.take(2).joinToString("\n") { candidate ->
+        "${candidate.title} ${candidate.subtitle}"
+      }
+    postNotification(
+      NOTIFICATION_ID_MATCH_CONFIRMATION,
+      "Confirm where you parked",
+      body.ifBlank { "Open ParkBuddy to choose your parking spot." },
+    )
+  }
+
   override fun cancelAll() {
-    center.removePendingNotificationRequestsWithIdentifiers(listOf(NOTIFICATION_ID_SPOT_FOUND))
-    center.removeDeliveredNotificationsWithIdentifiers(listOf(NOTIFICATION_ID_SPOT_FOUND))
+    val ids =
+      listOf(
+        NOTIFICATION_ID_SPOT_FOUND,
+        NOTIFICATION_ID_LOCATION_FAILURE,
+        NOTIFICATION_ID_MATCH_FAILURE,
+        NOTIFICATION_ID_MATCH_CONFIRMATION,
+      )
+    center.removePendingNotificationRequestsWithIdentifiers(ids)
+    center.removeDeliveredNotificationsWithIdentifiers(ids)
   }
 
   private fun postNotification(identifier: String, title: String, body: String) {
@@ -55,5 +77,6 @@ class IosReminderNotificationManagerImpl : ReminderNotificationManager {
     private const val NOTIFICATION_ID_SPOT_FOUND = "parkbuddy_spot_found"
     private const val NOTIFICATION_ID_LOCATION_FAILURE = "parkbuddy_location_failure"
     private const val NOTIFICATION_ID_MATCH_FAILURE = "parkbuddy_match_failure"
+    private const val NOTIFICATION_ID_MATCH_CONFIRMATION = "parkbuddy_match_confirmation"
   }
 }

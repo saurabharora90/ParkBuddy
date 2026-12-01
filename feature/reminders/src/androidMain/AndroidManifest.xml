@@ -18,5 +18,12 @@
         <receiver
             android:name="dev.parkbuddy.feature.reminders.ReminderReceiver"
             android:exported="false" />
+        <receiver
+            android:name="dev.parkbuddy.feature.reminders.ParkingConfirmationReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="dev.parkbuddy.action.CONFIRM_PARKING" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

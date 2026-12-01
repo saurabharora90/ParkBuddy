@@ -112,6 +112,41 @@ class ParkingManagerTest {
   }
 
   @Test
+  fun `processParkingEvent does not prefer farther permit zone spot over closer match`() = runTest {
+    val context = TestContext()
+    context.parkingRepository.setUserPermitZone("A")
+    context.locationRepository.locationResult = Result.success(Location(37.775, -122.419))
+
+    val actualStreet =
+      Geometry("LineString", listOf(listOf(-122.420, 37.775), listOf(-122.418, 37.775)))
+    val permitStreet =
+      Geometry("LineString", listOf(listOf(-122.420, 37.77518), listOf(-122.418, 37.77518)))
+
+    val actualSpot =
+      createSpot(
+        id = "actual",
+        zone = "B",
+        cnn = "actual-cnn",
+        geometry = actualStreet,
+        centerlineGeometry = actualStreet,
+      )
+    val fartherPermitSpot =
+      createSpot(
+        id = "permit",
+        zone = "A",
+        cnn = "permit-cnn",
+        geometry = permitStreet,
+        centerlineGeometry = permitStreet,
+      )
+
+    context.parkingRepository.setSpots(listOf(fartherPermitSpot, actualSpot))
+
+    context.parkingManager.processParkingEvent()
+
+    assertThat(context.preferencesRepository.parkedLocation.value?.spotId).isEqualTo("actual")
+  }
+
+  @Test
   fun `processParkingEvent success when matching spot found and no permit zone set`() = runTest {
     val context = TestContext()
     val userLocation = nearbyUserLocation
@@ -307,6 +342,169 @@ class ParkingManagerTest {
 
     assertThat(result?.objectId).isEqualTo("left")
   }
+
+  @Test
+  fun `findMatchingCandidates ranks side match above side mismatch`() {
+    val context = TestContext()
+    val (leftSpot, rightSpot) = narrowStreetSpots()
+
+    val userLocation = Location(37.77501, -122.419)
+
+    val results =
+      context.parkingManager.findMatchingCandidates(userLocation, listOf(leftSpot, rightSpot))
+
+    assertThat(results.map { it.spot.objectId }).containsExactly("left", "right").inOrder()
+    assertThat(results.first().sideMatched).isTrue()
+    assertThat(results.first().confidence).isGreaterThan(results.last().confidence)
+  }
+
+  @Test
+  fun `decideParkingMatch returns ambiguous for similarly plausible parallel streets`() {
+    val context = TestContext()
+    val southStreet =
+      Geometry("LineString", listOf(listOf(-122.420, 37.775), listOf(-122.418, 37.775)))
+    val northStreet =
+      Geometry("LineString", listOf(listOf(-122.420, 37.77508), listOf(-122.418, 37.77508)))
+    val southSpot =
+      createSpot(
+        id = "south",
+        cnn = "south-cnn",
+        geometry = southStreet,
+        centerlineGeometry = southStreet,
+      )
+    val northSpot =
+      createSpot(
+        id = "north",
+        cnn = "north-cnn",
+        geometry = northStreet,
+        centerlineGeometry = northStreet,
+      )
+
+    val decision =
+      context.parkingManager.decideParkingMatch(
+        Location(37.77504, -122.419),
+        listOf(southSpot, northSpot),
+      )
+
+    assertThat(decision).isInstanceOf(ParkingManager.ParkingMatchDecision.Ambiguous::class.java)
+  }
+
+  @Test
+  fun `processParkingEvent sends confirmation notification for ambiguous match`() = runTest {
+    val context = TestContext()
+    context.locationRepository.locationResult = Result.success(Location(37.77504, -122.419))
+
+    val southStreet =
+      Geometry("LineString", listOf(listOf(-122.420, 37.775), listOf(-122.418, 37.775)))
+    val northStreet =
+      Geometry("LineString", listOf(listOf(-122.420, 37.77508), listOf(-122.418, 37.77508)))
+    context.parkingRepository.setSpots(
+      listOf(
+        createSpot(
+          id = "south",
+          cnn = "south-cnn",
+          geometry = southStreet,
+          centerlineGeometry = southStreet,
+        ),
+        createSpot(
+          id = "north",
+          cnn = "north-cnn",
+          geometry = northStreet,
+          centerlineGeometry = northStreet,
+        ),
+      )
+    )
+
+    context.parkingManager.processParkingEvent()
+
+    val notification = context.notificationManager.lastParkingMatchConfirmationNotification
+    assertThat(notification).isNotNull()
+    assertThat(notification?.first?.map { it.spotId }).containsExactly("south", "north")
+    assertThat(context.preferencesRepository.parkedLocation.value).isNull()
+    assertThat(context.notificationManager.parkingMatchFailureNotificationSent).isFalse()
+  }
+
+  @Test
+  fun `decideParkingMatch asks for confirmation when main street is close at intersection`() {
+    val context = TestContext()
+    val nineteenthCenterline =
+      Geometry("LineString", listOf(listOf(-122.420, 37.76025), listOf(-122.418, 37.76025)))
+    val missionCenterline =
+      Geometry("LineString", listOf(listOf(-122.4192, 37.761), listOf(-122.4192, 37.7595)))
+    val nineteenthSpot =
+      createSpot(
+          id = "19th-right",
+          cnn = "19th-cnn",
+          side = StreetSide.RIGHT,
+          geometry =
+            Geometry("LineString", listOf(listOf(-122.420, 37.76029), listOf(-122.418, 37.76029))),
+          centerlineGeometry = nineteenthCenterline,
+        )
+        .copy(streetName = "19th St", blockLimits = "3400-3426")
+    val missionSpot =
+      createSpot(
+          id = "mission-left",
+          cnn = "mission-cnn",
+          side = StreetSide.LEFT,
+          geometry =
+            Geometry("LineString", listOf(listOf(-122.41915, 37.761), listOf(-122.41915, 37.7595))),
+          centerlineGeometry = missionCenterline,
+        )
+        .copy(streetName = "Mission St", blockLimits = "2201-2299")
+
+    val decision =
+      context.parkingManager.decideParkingMatch(
+        Location(
+          latitude = 37.76028,
+          longitude = -122.4192,
+          horizontalAccuracyMeters = 10.0,
+          bearingDegrees = 0.0,
+        ),
+        listOf(nineteenthSpot, missionSpot),
+      )
+
+    assertThat(decision).isInstanceOf(ParkingManager.ParkingMatchDecision.Ambiguous::class.java)
+  }
+
+  @Test
+  fun `ambiguous match notification candidates include street block side and action label`() =
+    runTest {
+      val context = TestContext()
+      context.locationRepository.locationResult =
+        Result.success(Location(37.77504, -122.419, horizontalAccuracyMeters = 10.0))
+
+      val southStreet =
+        Geometry("LineString", listOf(listOf(-122.420, 37.775), listOf(-122.418, 37.775)))
+      val northStreet =
+        Geometry("LineString", listOf(listOf(-122.420, 37.77508), listOf(-122.418, 37.77508)))
+      context.parkingRepository.setSpots(
+        listOf(
+          createSpot(
+              id = "south",
+              cnn = "south-cnn",
+              side = StreetSide.RIGHT,
+              geometry = southStreet,
+              centerlineGeometry = southStreet,
+            )
+            .copy(streetName = "Brannan St", blockLimits = "1-99"),
+          createSpot(
+              id = "north",
+              cnn = "north-cnn",
+              side = StreetSide.LEFT,
+              geometry = northStreet,
+              centerlineGeometry = northStreet,
+            )
+            .copy(streetName = "Brannan St", blockLimits = "100-198"),
+        )
+      )
+
+      context.parkingManager.processParkingEvent()
+
+      val candidates =
+        checkNotNull(context.notificationManager.lastParkingMatchConfirmationNotification).first
+      assertThat(candidates.map { it.subtitle }).contains("1-99 · RIGHT · 4m away")
+      assertThat(candidates.map { it.actionLabel }).contains("Brannan R 1")
+    }
 
   @Test
   fun `findMatchingSpot returns single side when only one exists for CNN`() {
