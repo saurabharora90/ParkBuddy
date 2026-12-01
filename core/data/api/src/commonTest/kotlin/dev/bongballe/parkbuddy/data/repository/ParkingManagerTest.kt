@@ -3,6 +3,7 @@ package dev.bongballe.parkbuddy.data.repository
 import com.google.common.truth.Truth.assertThat
 import dev.bongballe.parkbuddy.fakes.FakeAnalyticsTracker
 import dev.bongballe.parkbuddy.fakes.FakeLocationRepository
+import dev.bongballe.parkbuddy.fakes.FakeParkingDiagnosticsRepository
 import dev.bongballe.parkbuddy.fakes.FakeParkingRepository
 import dev.bongballe.parkbuddy.fakes.FakePreferencesRepository
 import dev.bongballe.parkbuddy.fakes.FakeReminderNotificationManager
@@ -24,6 +25,7 @@ class ParkingManagerTest {
     val locationRepository = FakeLocationRepository()
     val parkingRepository = FakeParkingRepository()
     val preferencesRepository = FakePreferencesRepository()
+    val diagnosticsRepository = FakeParkingDiagnosticsRepository()
     val reminderRepository = FakeReminderRepository()
     val notificationManager = FakeReminderNotificationManager()
     val analyticsTracker = FakeAnalyticsTracker()
@@ -33,6 +35,7 @@ class ParkingManagerTest {
         locationRepository = locationRepository,
         repository = parkingRepository,
         preferencesRepository = preferencesRepository,
+        diagnosticsRepository = diagnosticsRepository,
         reminderRepository = reminderRepository,
         notificationManager = notificationManager,
         analyticsTracker = analyticsTracker,
@@ -47,6 +50,7 @@ class ParkingManagerTest {
     context.parkingManager.processParkingEvent()
 
     assertThat(context.notificationManager.locationFailureNotificationSent).isTrue()
+    assertThat(context.diagnosticsRepository.entries.single()).contains("reason=empty_location")
   }
 
   @Test
