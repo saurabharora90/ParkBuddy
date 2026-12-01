@@ -136,7 +136,7 @@ cd iosApp && xcodegen generate
 xcodebuild build \
   -project iosApp/ParkBuddy.xcodeproj \
   -scheme ParkBuddy \
-  -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.6'
+  -destination 'generic/platform=iOS Simulator'
 ```
 
 ### iOS Build Notes

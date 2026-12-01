@@ -103,7 +103,7 @@ cd iosApp && xcodegen generate                             # Generate Xcode proj
 xcodebuild build \
   -project iosApp/ParkBuddy.xcodeproj \
   -scheme ParkBuddy \
-  -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.6'  # Build iOS app
+  -destination 'generic/platform=iOS Simulator'  # Build iOS app
 
 # The Xcode build automatically:
 #   1. Runs Gradle to link the KMP framework (pre-build script)

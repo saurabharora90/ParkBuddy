@@ -33,6 +33,8 @@ targets:
     settings:
       base:
         FRAMEWORK_SEARCH_PATHS: "$(SRCROOT)/../composeApp/build/bin/iosSimulatorArm64/debugFramework"
+        # The KMP framework is only built for iosSimulatorArm64.
+        EXCLUDED_ARCHS: x86_64
         OTHER_LINKER_FLAGS: "-ObjC"
         INFOPLIST_FILE: iosApp/Info.plist
     dependencies:
