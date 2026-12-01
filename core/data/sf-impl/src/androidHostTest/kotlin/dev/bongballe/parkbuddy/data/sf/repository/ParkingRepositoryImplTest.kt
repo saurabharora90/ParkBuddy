@@ -123,6 +123,10 @@ class ParkingRepositoryImplTest {
     fromHour: String = "00:00",
     toHour: String = "06:00",
     geometry: ArcGisGeometry,
+    leftFromAddr: String? = null,
+    leftToAddr: String? = null,
+    rightFromAddr: String? = null,
+    rightToAddr: String? = null,
   ) =
     ArcGisFeature(
       attributes =
@@ -139,6 +143,10 @@ class ParkingRepositoryImplTest {
           week4 = "Y",
           week5 = "Y",
           holidays = "N",
+          leftFromAddr = leftFromAddr,
+          leftToAddr = leftToAddr,
+          rightFromAddr = rightFromAddr,
+          rightToAddr = rightToAddr,
         ),
       geometry = geometry,
     )
@@ -149,6 +157,7 @@ class ParkingRepositoryImplTest {
     cnn: String,
     streetName: String,
     activeMeterFlag: String = "M",
+    streetNum: Double? = null,
   ) =
     ArcGisFeature(
       attributes =
@@ -158,6 +167,7 @@ class ParkingRepositoryImplTest {
           streetSegCtrlnId = cnn.toDoubleOrNull(),
           streetName = streetName,
           activeMeterFlag = activeMeterFlag,
+          streetNum = streetNum,
         ),
       geometry = null,
     )
@@ -223,6 +233,332 @@ class ParkingRepositoryImplTest {
         assertThat(metered).isNotEmpty()
         assertThat((metered.first().type as IntervalType.Metered).timeLimitMinutes).isEqualTo(30)
         assertThat(metered.first().startTime.hour).isEqualTo(8)
+      }
+    }
+
+  @Test
+  fun `sweeping-only CNN side is not merged into adjacent metered segment`() =
+    runRepoTest { repository, arcGis, socrata, _ ->
+      val firstCoords = listOf(listOf(-122.388306, 37.781798), listOf(-122.389754, 37.781221))
+      val secondCoords = listOf(listOf(-122.389754, 37.781221), listOf(-122.390527, 37.780607))
+      val firstCnn = centerline("12654000", "TOWNSEND ST", firstCoords)
+      val secondCnn = centerline("12655000", "TOWNSEND ST", secondCoords)
+      socrata.streetCenterlines = listOf(firstCnn, secondCnn)
+
+      arcGis.streetCleaning =
+        listOf(
+          cleaningFeature(
+            cnn = "12654000",
+            side = "R",
+            street = "Townsend St",
+            weekday = "Mon",
+            geometry = ArcGisGeometry(paths = listOf(firstCoords)),
+            leftFromAddr = "1",
+            leftToAddr = "63",
+            rightFromAddr = "2",
+            rightToAddr = "52",
+          ),
+          cleaningFeature(
+            cnn = "12655000",
+            side = "R",
+            street = "Townsend St",
+            weekday = "Mon",
+            geometry = ArcGisGeometry(paths = listOf(secondCoords)),
+            leftFromAddr = "65",
+            leftToAddr = "99",
+            rightFromAddr = "54",
+            rightToAddr = "98",
+          ),
+        )
+
+      arcGis.meteredBlockfaces =
+        listOf(
+          ArcGisFeature(
+            ArcGisBlockfaceAttrs(
+              blockfaceId = 684002.0,
+              streetName = "TOWNSEND ST",
+              fromAddrNo = 54.0,
+              toAddrNo = 98.0,
+              strSegOrientation = "R",
+            ),
+            ArcGisGeometry(paths = listOf(secondCoords)),
+          )
+        )
+      arcGis.meters = listOf(meterFeature("684-00020", 684002.0, "12655000", "TOWNSEND ST"))
+      socrata.meterPolicies =
+        listOf(MeterPolicyResponse("684-00020", "Mo", "8:00", "18:00", "OP", "3.00", "30"))
+
+      assertThat(repository.refreshData()).isTrue()
+
+      repository.getAllSpots().test {
+        val spots = awaitItem()
+        val firstRight = spots.first { it.objectId == "cnn_12654000_RIGHT" }
+        val secondRight = spots.first { it.objectId == "cnn_12655000_RIGHT" }
+
+        assertThat(firstRight.blockLimits).isEqualTo("2-52")
+        assertThat(firstRight.timeline).isEmpty()
+        assertThat(firstRight.isParkable).isTrue()
+        assertThat(secondRight.blockLimits).isEqualTo("54-98")
+        assertThat(secondRight.hasMeters).isTrue()
+      }
+    }
+
+  @Test
+  fun `meter address inside sweeping range attaches to split CNN side`() =
+    runRepoTest { repository, arcGis, socrata, _ ->
+      val firstCoords = listOf(listOf(-122.388306, 37.781798), listOf(-122.389754, 37.781221))
+      val secondCoords = listOf(listOf(-122.389754, 37.781221), listOf(-122.390527, 37.780607))
+      socrata.streetCenterlines =
+        listOf(
+          centerline("12654000", "TOWNSEND ST", firstCoords),
+          centerline("12655000", "TOWNSEND ST", secondCoords),
+        )
+
+      arcGis.streetCleaning =
+        listOf(
+          cleaningFeature(
+            cnn = "12654000",
+            side = "R",
+            street = "Townsend St",
+            weekday = "Mon",
+            geometry = ArcGisGeometry(paths = listOf(firstCoords)),
+            rightFromAddr = "2",
+            rightToAddr = "52",
+          ),
+          cleaningFeature(
+            cnn = "12655000",
+            side = "R",
+            street = "Townsend St",
+            weekday = "Mon",
+            geometry = ArcGisGeometry(paths = listOf(secondCoords)),
+            rightFromAddr = "54",
+            rightToAddr = "98",
+          ),
+        )
+
+      arcGis.meteredBlockfaces =
+        listOf(
+          ArcGisFeature(
+            ArcGisBlockfaceAttrs(
+              blockfaceId = 684002.0,
+              streetName = "TOWNSEND ST",
+              fromAddrNo = 54.0,
+              toAddrNo = 98.0,
+              strSegOrientation = "R",
+            ),
+            ArcGisGeometry(paths = listOf(secondCoords)),
+          )
+        )
+      arcGis.meters =
+        listOf(
+          meterFeature(
+            postId = "684-00006",
+            blockfaceId = 684002.0,
+            cnn = "12655000",
+            streetName = "TOWNSEND ST",
+            activeMeterFlag = "P",
+            streetNum = 6.0,
+          )
+        )
+      socrata.meterPolicies =
+        listOf(MeterPolicyResponse("684-00006", "Mo", "9:00", "22:00", "OP", "3.00", "120"))
+
+      assertThat(repository.refreshData()).isTrue()
+
+      repository.getAllSpots().test {
+        val spots = awaitItem()
+        val firstRight = spots.first { it.objectId == "cnn_12654000_RIGHT" }
+        val secondRight = spots.first { it.objectId == "cnn_12655000_RIGHT" }
+
+        assertThat(firstRight.blockLimits).isEqualTo("2-52")
+        assertThat(firstRight.timeline.filter { it.type is IntervalType.Metered }).isNotEmpty()
+        assertThat(secondRight.blockLimits).isEqualTo("54-98")
+        assertThat(secondRight.timeline.filter { it.type is IntervalType.Metered }).isEmpty()
+      }
+    }
+
+  @Test
+  fun `meter evidence starting inside sweeping range splits spot into open and metered subspans`() =
+    runRepoTest { repository, arcGis, socrata, _ ->
+      val townsendCoords = listOf(listOf(-122.388306, 37.781798), listOf(-122.389754, 37.781221))
+      socrata.streetCenterlines = listOf(centerline("12654000", "TOWNSEND ST", townsendCoords))
+
+      arcGis.streetCleaning =
+        listOf(
+          cleaningFeature(
+            cnn = "12654000",
+            side = "L",
+            street = "Townsend St",
+            weekday = "Mon",
+            geometry = ArcGisGeometry(paths = listOf(townsendCoords)),
+            leftFromAddr = "1",
+            leftToAddr = "63",
+          )
+        )
+      arcGis.meteredBlockfaces =
+        listOf(
+          ArcGisFeature(
+            ArcGisBlockfaceAttrs(
+              blockfaceId = 684001.0,
+              streetName = "TOWNSEND ST",
+              fromAddrNo = 1.0,
+              toAddrNo = 99.0,
+              strSegOrientation = "L",
+            ),
+            ArcGisGeometry(paths = listOf(townsendCoords)),
+          )
+        )
+      arcGis.meters =
+        listOf(
+          meterFeature(
+            postId = "684-00530",
+            blockfaceId = 684001.0,
+            cnn = "12654000",
+            streetName = "TOWNSEND ST",
+            activeMeterFlag = "M",
+            streetNum = 53.0,
+          )
+        )
+      socrata.meterSchedules =
+        listOf(
+          MeterScheduleResponse(
+            postId = "684-00530",
+            daysApplied = "Mo,Tu,We,Th,Fr,Sa",
+            fromTime = "9:00 AM",
+            toTime = "10:00 PM",
+            timeLimit = "1440 minutes",
+            scheduleType = "Operating Schedule",
+          )
+        )
+
+      assertThat(repository.refreshData()).isTrue()
+
+      repository.getAllSpots().test {
+        val spots = awaitItem()
+        val open = spots.first { it.objectId == "cnn_12654000_LEFT_1_51" }
+        val metered = spots.first { it.objectId == "cnn_12654000_LEFT_53_63" }
+
+        assertThat(open.blockLimits).isEqualTo("1-51")
+        assertThat(open.timeline.filter { it.type is IntervalType.Metered }).isEmpty()
+        assertThat(open.sweepingSchedules).isNotEmpty()
+        assertThat(metered.blockLimits).isEqualTo("53-63")
+        assertThat(metered.timeline.filter { it.type is IntervalType.Metered }).isNotEmpty()
+        assertThat(metered.sweepingSchedules).isNotEmpty()
+      }
+    }
+
+  @Test
+  fun `planned meter without schedule does not use blockface rate fallback`() =
+    runRepoTest { repository, arcGis, socrata, _ ->
+      val townsendCoords = listOf(listOf(-122.388306, 37.781798), listOf(-122.389754, 37.781221))
+      socrata.streetCenterlines = listOf(centerline("12654000", "TOWNSEND ST", townsendCoords))
+
+      arcGis.streetCleaning =
+        listOf(
+          cleaningFeature(
+            cnn = "12654000",
+            side = "R",
+            street = "Townsend St",
+            weekday = "Mon",
+            geometry = ArcGisGeometry(paths = listOf(townsendCoords)),
+            rightFromAddr = "2",
+            rightToAddr = "52",
+          )
+        )
+      arcGis.meteredBlockfaces =
+        listOf(
+          ArcGisFeature(
+            ArcGisBlockfaceAttrs(
+              blockfaceId = 684002.0,
+              streetName = "TOWNSEND ST",
+              fromAddrNo = 54.0,
+              toAddrNo = 98.0,
+              strSegOrientation = "R",
+            ),
+            ArcGisGeometry(paths = listOf(townsendCoords)),
+          )
+        )
+      arcGis.meters =
+        listOf(
+          meterFeature(
+            postId = "684-00006",
+            blockfaceId = 684002.0,
+            cnn = "12654000",
+            streetName = "TOWNSEND ST",
+            activeMeterFlag = "P",
+            streetNum = 6.0,
+          )
+        )
+      arcGis.blockfaceRates =
+        listOf(
+          ArcGisFeature(
+            ArcGisBlockfaceRateAttrs(
+              blockfaceId = 684002,
+              streetName = "Townsend St",
+              rateSched =
+                "<html><body><table><tr><th>Time of day</th><th>Rate</th>" +
+                  "<th>General metered parking time limit</th><tr><td>9am - 10pm" +
+                  "<td>$1.00 per hour<td>None</td></table></body></html>",
+            )
+          )
+        )
+
+      assertThat(repository.refreshData()).isTrue()
+
+      repository.getAllSpots().test {
+        val spots = awaitItem()
+        val right = spots.first { it.objectId == "cnn_12654000_RIGHT" }
+
+        assertThat(right.timeline.filter { it.type is IntervalType.Metered }).isEmpty()
+        assertThat(right.hasKnownParkingRules).isFalse()
+      }
+    }
+
+  @Test
+  fun `metered blockface applies to all overlapping CNN segments`() =
+    runRepoTest { repository, arcGis, socrata, _ ->
+      val firstCnn =
+        centerline("1000", "TEST ST", listOf(listOf(-122.420, 37.775), listOf(-122.419, 37.775)))
+      val secondCnn =
+        centerline("2000", "TEST ST", listOf(listOf(-122.419, 37.775), listOf(-122.418, 37.775)))
+      socrata.streetCenterlines = listOf(firstCnn, secondCnn)
+
+      arcGis.meteredBlockfaces =
+        listOf(
+          ArcGisFeature(
+            ArcGisBlockfaceAttrs(
+              blockfaceId = 470002.0,
+              streetName = "TEST ST",
+              strSegOrientation = "R",
+            ),
+            ArcGisGeometry(
+              paths =
+                listOf(
+                  listOf(
+                    listOf(-122.420, 37.775),
+                    listOf(-122.419, 37.775),
+                    listOf(-122.418, 37.775),
+                  )
+                )
+            ),
+          )
+        )
+
+      arcGis.meters = listOf(meterFeature("470-00020", 470002.0, "1000", "TEST ST"))
+      socrata.meterPolicies =
+        listOf(MeterPolicyResponse("470-00020", "Mo", "8:00", "18:00", "OP", "3.00", "30"))
+
+      assertThat(repository.refreshData()).isTrue()
+
+      repository.getAllSpots().test {
+        val spots = awaitItem()
+        val meteredIds =
+          spots
+            .filter { spot -> spot.timeline.any { it.type is IntervalType.Metered } }
+            .map { it.objectId }
+
+        assertThat(meteredIds).contains("cnn_1000_RIGHT")
+        assertThat(meteredIds).contains("cnn_2000_RIGHT")
       }
     }
 
@@ -569,6 +905,88 @@ class ParkingRepositoryImplTest {
     }
 
   @Test
+  fun `angled nearby regulations do not attach to Townsend blockface`() =
+    runRepoTest { repository, arcGis, socrata, _ ->
+      val townsendCoords =
+        listOf(
+          listOf(-122.388306068, 37.781798236),
+          listOf(-122.388758034, 37.781797740),
+          listOf(-122.389168449, 37.781649458),
+          listOf(-122.389389958, 37.781509452),
+          listOf(-122.389753560, 37.781220707),
+        )
+      socrata.streetCenterlines = listOf(centerline("12654000", "TOWNSEND ST", townsendCoords))
+      arcGis.streetCleaning =
+        listOf(
+          cleaningFeature(
+            cnn = "12654000",
+            side = "L",
+            street = "Townsend St",
+            weekday = "Mon",
+            geometry = ArcGisGeometry(paths = listOf(townsendCoords)),
+            leftFromAddr = "1",
+            leftToAddr = "63",
+          )
+        )
+
+      val nearbyTimedGeometry =
+        ArcGisGeometry(
+          paths =
+            listOf(
+              listOf(listOf(-122.391129745, 37.782428872), listOf(-122.389771800, 37.781366433))
+            )
+        )
+      val nearbyPaidPermitGeometry =
+        ArcGisGeometry(
+          paths =
+            listOf(
+              listOf(listOf(-122.389874460, 37.781291731), listOf(-122.391216793, 37.782351315))
+            )
+        )
+
+      arcGis.timeLimitedRegulations =
+        listOf(
+          ArcGisFeature(
+            ArcGisRegulationAttrs(
+              objectId = 1814,
+              regulation = "Time limited",
+              days = "M-Su",
+              hrsBegin = 800.0,
+              hrsEnd = 2200.0,
+              hrLimit = 2.0,
+              rppArea1 = "Y",
+            ),
+            nearbyTimedGeometry,
+          )
+        )
+      arcGis.otherRegulations =
+        listOf(
+          ArcGisFeature(
+            ArcGisRegulationAttrs(
+              objectId = 3216,
+              regulation = "Paid + Permit",
+              days = "M-Sa",
+              hrsBegin = 900.0,
+              hrsEnd = 1800.0,
+              rppArea1 = "Y",
+            ),
+            nearbyPaidPermitGeometry,
+          )
+        )
+
+      repository.refreshData()
+
+      repository.getAllSpots().test {
+        val spots = awaitItem()
+        val townsend = spots.first { it.objectId == "cnn_12654000_LEFT" }
+
+        assertThat(townsend.rppAreas).isEmpty()
+        assertThat(townsend.timeline.filter { it.type is IntervalType.Limited }).isEmpty()
+        assertThat(townsend.timeline.filter { it.type is IntervalType.Metered }).isEmpty()
+      }
+    }
+
+  @Test
   fun `sweeping attaches correctly to centerline-backed CNN`() =
     runRepoTest { repository, arcGis, socrata, _ ->
       socrata.streetCenterlines = listOf(spearStCenterline)
@@ -616,6 +1034,68 @@ class ParkingRepositoryImplTest {
         val f = forbidden.first()
         assertThat(f.startTime.hour).isEqualTo(0)
         assertThat(f.endTime.hour).isEqualTo(23)
+      }
+    }
+
+  @Test
+  fun `side-scoped exclusion only applies to matching side`() =
+    runRepoTest { repository, arcGis, socrata, fileReader ->
+      socrata.streetCenterlines = listOf(spearStCenterline)
+      arcGis.streetCleaning =
+        listOf(
+          cleaningFeature("12048000", "L", "Spear St", "Mon", "00:00", "02:00", spearStGeometry),
+          cleaningFeature("12048000", "R", "Spear St", "Tue", "00:00", "02:00", spearStGeometry),
+        )
+
+      fileReader.write(
+        "exclusions.json",
+        """[{"cnn": "12048000", "street": "SPEAR ST", "side": "RIGHT"}]""",
+      )
+
+      repository.refreshData()
+
+      repository.getAllSpots().test {
+        val spots = awaitItem()
+        val left = spots.first { it.objectId == "cnn_12048000_LEFT" }
+        val right = spots.first { it.objectId == "cnn_12048000_RIGHT" }
+
+        assertThat(left.timeline.filter { it.type is IntervalType.Forbidden }).isEmpty()
+        assertThat(right.timeline.filter { it.type is IntervalType.Forbidden }).isNotEmpty()
+      }
+    }
+
+  @Test
+  fun `zero address sweeping-only placeholder is not displayed as free parking`() =
+    runRepoTest { repository, arcGis, socrata, _ ->
+      socrata.streetCenterlines = listOf(spearStCenterline)
+      arcGis.streetCleaning =
+        listOf(
+          cleaningFeature(
+            cnn = "12048000",
+            side = "L",
+            street = "Spear St",
+            weekday = "Mon",
+            geometry = spearStGeometry,
+            leftFromAddr = "0",
+            leftToAddr = "0",
+          ),
+          cleaningFeature(
+            cnn = "12048000",
+            side = "R",
+            street = "Spear St",
+            weekday = "Tue",
+            geometry = spearStGeometry,
+            rightFromAddr = "2",
+            rightToAddr = "98",
+          ),
+        )
+
+      repository.refreshData()
+
+      repository.getAllSpots().test {
+        val spots = awaitItem()
+        assertThat(spots.map { it.objectId }).doesNotContain("cnn_12048000_LEFT")
+        assertThat(spots.map { it.objectId }).contains("cnn_12048000_RIGHT")
       }
     }
 

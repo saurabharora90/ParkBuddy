@@ -36,6 +36,7 @@ data class ParkingSpotEntity(
   val blockLimits: String?,
   val neighborhood: String?,
   val rppAreas: List<String>,
+  val hasKnownParkingRules: Boolean,
   /** Pre-resolved parking rules (stored as JSON via TypeConverter). */
   val timeline: List<ParkingInterval>,
   val sweepingCnn: String?,

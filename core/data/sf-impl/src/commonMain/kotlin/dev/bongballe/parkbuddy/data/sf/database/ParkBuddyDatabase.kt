@@ -20,7 +20,7 @@ abstract class ParkBuddyDatabase : RoomDatabase() {
   abstract fun parkingDao(): ParkingDao
 
   companion object {
-    const val DB_VERSION = 2
+    const val DB_VERSION = 3
   }
 }
 
