@@ -5,10 +5,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.window.ComposeUIViewController
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.runtime.result.LocalResultEventBus
+import androidx.navigation3.runtime.result.ResultEventBus
 import androidx.navigation3.ui.NavDisplay
-import dev.bongballe.parkbuddy.core.navigation.LocalResultEventBus
 import dev.bongballe.parkbuddy.core.navigation.MainRoute
-import dev.bongballe.parkbuddy.core.navigation.ResultEventBus
 import dev.bongballe.parkbuddy.theme.ParkBuddyTheme
 import dev.parkbuddy.composeapp.MainScreen
 import dev.parkbuddy.composeapp.NavigatorImpl
