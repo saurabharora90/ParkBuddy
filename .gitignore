@@ -46,3 +46,11 @@ iosApp/ParkBuddy.xcodeproj/
 
 # Pre-built DB copied by Gradle for iOS
 core/data/sf-impl/src/iosMain/resources/park_buddy_db
+
+# SQLite sidecars generated while building/querying prebuilt databases
+*.db-wal
+*.db-shm
+*.db-journal
+*_db-wal
+*_db-shm
+*_db-journal
