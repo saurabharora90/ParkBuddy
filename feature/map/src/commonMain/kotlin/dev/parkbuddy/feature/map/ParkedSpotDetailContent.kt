@@ -197,6 +197,8 @@ private fun Header(spot: ParkingSpot, restriction: ParkingRestrictionState, now:
           "\u25CF $prefix$suffix"
         }
 
+        is ParkingRestrictionState.Unknown -> "\u25CF Parking rules unknown"
+
         is ParkingRestrictionState.Unrestricted -> {
           restriction.nextCleaning?.let {
             val remaining = it - now
@@ -268,6 +270,7 @@ private fun PrimaryCountdown(
 
     is ParkingRestrictionState.ForbiddenUpcoming,
     is ParkingRestrictionState.PermitSafe,
+    is ParkingRestrictionState.Unknown,
     is ParkingRestrictionState.Unrestricted -> {
       CleaningCountdownCard(spot, restriction.nextCleaning, now)
     }
@@ -485,6 +488,7 @@ private fun AlertsSection(
       TimeLimitAlertsSection(restriction.expiry, now)
     }
 
+    is ParkingRestrictionState.Unknown,
     is ParkingRestrictionState.Unrestricted,
     is ParkingRestrictionState.PermitSafe -> {
       CleaningAlertsSection(reminders, restriction.nextCleaning, now)

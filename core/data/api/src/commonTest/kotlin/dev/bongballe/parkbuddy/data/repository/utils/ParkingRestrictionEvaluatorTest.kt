@@ -95,6 +95,24 @@ class ParkingRestrictionEvaluatorTest {
   }
 
   @Test
+  fun `evaluate returns Unknown when parking rules are not known`() {
+    val now = dateTime(2024, 1, 1, 12, 0)
+    val sweeping = createSweepingSchedule(Weekday.Tues, fromHour = 0, toHour = 2)
+    val spot =
+      createSpot(
+        id = "1",
+        limitMinutes = null,
+        timeline = emptyList(),
+        sweepingSchedules = listOf(sweeping),
+        hasKnownParkingRules = false,
+      )
+
+    val state = ParkingRestrictionEvaluator.evaluate(spot, null, now, now, zone)
+
+    assertThat(state).isInstanceOf(ParkingRestrictionState.Unknown::class.java)
+  }
+
+  @Test
   fun `evaluate returns PendingTimed when current time is after enforcement hours`() {
     val now = dateTime(2024, 1, 1, 20, 0) // Monday 8 PM, outside 8am-6pm window
     val spot = createSpot(id = "1", limitMinutes = null, timeline = listOf(weekdayLimited))

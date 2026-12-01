@@ -33,6 +33,7 @@ fun createSpot(
   enforcementEnd: LocalTime? = null,
   timeline: List<ParkingInterval> = emptyList(),
   sweepingSchedules: List<SweepingSchedule> = emptyList(),
+  hasKnownParkingRules: Boolean = true,
 ): ParkingSpot {
   val effectiveTimeline =
     if (timeline.isEmpty() && limitMinutes != null && enforcementDays != null) {
@@ -65,6 +66,7 @@ fun createSpot(
     blockLimits = "100-200",
     neighborhood = "Test Neighborhood",
     rppAreas = zone?.let { listOf(it) }.orEmpty(),
+    hasKnownParkingRules = hasKnownParkingRules,
     sweepingCnn = cnn,
     sweepingSide = side,
     sweepingSchedules = sweepingSchedules,

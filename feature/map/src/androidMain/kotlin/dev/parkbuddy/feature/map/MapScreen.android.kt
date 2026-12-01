@@ -84,6 +84,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
 private val SF_BOUNDS = LatLngBounds(LatLng(37.703397, -122.519967), LatLng(37.832396, -122.354979))
+private val UnknownRuleColor = Color(0xFF7A7F76)
 
 @SuppressLint("MissingPermission")
 @OptIn(ExperimentalMaterial3Api::class, MapsComposeExperimentalApi::class, FlowPreview::class)
@@ -354,6 +355,7 @@ private fun LegendContent(modifier: Modifier = Modifier) {
 
     LegendRow(color = SageGreen, label = "Your permit zone")
     LegendRow(color = SagePrimary, label = "Free parking")
+    LegendRow(color = UnknownRuleColor, label = "Rules unknown")
     LegendRow(color = Goldenrod, label = "Metered parking")
     LegendRow(color = WildIris, label = "Time-limited parking")
     LegendRow(color = Terracotta, label = "Restricted / No parking")
@@ -395,6 +397,8 @@ private fun getDominantColor(
 
   val activeType = spot.timeline.firstOrNull { it.isActiveAt(now) }?.type
   if (activeType != null && activeType.isProhibited) return Terracotta
+
+  if (!spot.hasKnownParkingRules && activeType == null) return UnknownRuleColor
 
   // Permit zone: everything else is green (metered/limited don't apply)
   if (isInPermitZone) return SageGreen

@@ -31,6 +31,9 @@ import kotlinx.serialization.Serializable
  * @property blockLimits Cross streets defining the block (e.g., "1st Ave - 2nd Ave")
  * @property neighborhood Neighborhood or district name
  * @property rppAreas Residential Parking Permit zone identifiers, empty if not in a permit zone
+ * @property hasKnownParkingRules Whether meter/regulation sources covered this span. False means
+ *   the app only has auxiliary evidence such as street cleaning, so missing timeline intervals must
+ *   not be treated as confidently free.
  * @property timeline Pre-resolved weekly parking rules. Gaps between intervals are implicitly OPEN.
  * @property sweepingCnn Street segment identifier used for matching sweeping schedules
  * @property sweepingSide Which side of the street (LEFT/RIGHT) this spot is on
@@ -53,6 +56,7 @@ data class ParkingSpot(
   val blockLimits: String?,
   val neighborhood: String?,
   val rppAreas: List<String>,
+  val hasKnownParkingRules: Boolean = true,
   val timeline: List<ParkingInterval> = emptyList(),
   val sweepingCnn: String?,
   val sweepingSide: StreetSide?,

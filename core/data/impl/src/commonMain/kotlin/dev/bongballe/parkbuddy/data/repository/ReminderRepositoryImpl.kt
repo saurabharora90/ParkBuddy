@@ -171,6 +171,7 @@ class ReminderRepositoryImpl(
           )
       }
 
+      is ParkingRestrictionState.Unknown,
       is ParkingRestrictionState.Unrestricted,
       is ParkingRestrictionState.PermitSafe -> {
         state.nextCleaning?.let { nextCleaning ->
@@ -396,6 +397,7 @@ class ReminderRepositoryImpl(
           }
         }
 
+        is ParkingRestrictionState.Unknown,
         is ParkingRestrictionState.PermitSafe,
         is ParkingRestrictionState.Unrestricted -> {
           val nextCleaning = state.nextCleaning
@@ -406,8 +408,10 @@ class ReminderRepositoryImpl(
             nextCleaning
               ?.let { if ((it - now) < 6.hours) "\n\u26A0\uFE0F CLEANING IS TODAY!" else "" }
               .orEmpty()
-          "Next cleaning: $cleaningText" to
-            "Next cleaning: $cleaningText$urgencyWarning\n\n$reminderLines"
+          val prefix =
+            if (state is ParkingRestrictionState.Unknown) "Parking rules unknown. " else ""
+          "${prefix}Next cleaning: $cleaningText" to
+            "${prefix}Next cleaning: $cleaningText$urgencyWarning\n\n$reminderLines"
         }
       }
 
@@ -427,6 +431,7 @@ class ReminderRepositoryImpl(
         is ParkingRestrictionState.ForbiddenUpcoming,
         is ParkingRestrictionState.ActiveTimed,
         is ParkingRestrictionState.PendingTimed,
+        is ParkingRestrictionState.Unknown,
         is ParkingRestrictionState.Unrestricted -> ""
       }
     return "$streetName$suffix"
