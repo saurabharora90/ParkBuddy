@@ -46,7 +46,13 @@ class IosLocationRepository : LocationRepository {
             if (clLocation != null) {
               val location =
                 clLocation.coordinate.useContents {
-                  Location(latitude = latitude, longitude = longitude)
+                  Location(
+                    latitude = latitude,
+                    longitude = longitude,
+                    horizontalAccuracyMeters = clLocation.horizontalAccuracy.takeIf { it >= 0.0 },
+                    bearingDegrees = clLocation.course.takeIf { it >= 0.0 },
+                    speedMetersPerSecond = clLocation.speed.takeIf { it >= 0.0 },
+                  )
                 }
               continuation.resumeWith(Result.success(Result.success(location)))
             } else {
