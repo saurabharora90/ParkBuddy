@@ -243,7 +243,7 @@ private fun PrimaryCountdown(
 
     is ParkingRestrictionState.ActiveTimed -> {
       TimeLimitCountdownCard(
-        label = "Time Limit Expires",
+        label = if (restriction.paymentRequired) "Meter Deadline" else "Time Limit Expires",
         targetTime = restriction.expiry,
         now = now,
         accentColor = Terracotta,
@@ -252,7 +252,7 @@ private fun PrimaryCountdown(
 
     is ParkingRestrictionState.PendingTimed -> {
       TimeLimitCountdownCard(
-        label = "Enforcement Starts",
+        label = if (restriction.paymentRequired) "Metered Parking Starts" else "Enforcement Starts",
         targetTime = restriction.startsAt,
         now = now,
         accentColor = MaterialTheme.colorScheme.primary,
@@ -480,12 +480,12 @@ private fun AlertsSection(
 
     is ParkingRestrictionState.ActiveTimed -> {
       if (restriction.paymentRequired) PaymentRequiredAlertsSection()
-      TimeLimitAlertsSection(restriction.expiry, now)
+      TimeLimitAlertsSection(restriction.expiry, now, restriction.paymentRequired)
     }
 
     is ParkingRestrictionState.PendingTimed -> {
       if (restriction.paymentRequired) PaymentRequiredAlertsSection()
-      TimeLimitAlertsSection(restriction.expiry, now)
+      TimeLimitAlertsSection(restriction.expiry, now, restriction.paymentRequired)
     }
 
     is ParkingRestrictionState.Unknown,
@@ -550,7 +550,7 @@ private fun CleaningActiveAlertsSection(cleaningEnd: Instant, now: Instant) {
 }
 
 @Composable
-private fun TimeLimitAlertsSection(expiry: Instant, now: Instant) {
+private fun TimeLimitAlertsSection(expiry: Instant, now: Instant, paymentRequired: Boolean) {
   val warningTime = expiry - 15.minutes
   val activeCount = listOf(warningTime, expiry).count { it > now }
 
@@ -581,15 +581,16 @@ private fun TimeLimitAlertsSection(expiry: Instant, now: Instant) {
 
     val warningTimeLabel = timeLabelFor(warningTime - now)
     AlertCard(
-      title = "Alert 1: Move Reminder",
-      subtitle = "(15 min before time limit)",
+      title = if (paymentRequired) "Alert 1: Meter Reminder" else "Alert 1: Move Reminder",
+      subtitle =
+        if (paymentRequired) "(15 min before meter deadline)" else "(15 min before time limit)",
       timeLabel = warningTimeLabel,
     )
 
     val expiryTimeLabel = timeLabelFor(expiry - now)
     AlertCard(
-      title = "Alert 2: Time Limit Expired",
-      subtitle = "(at expiry)",
+      title = if (paymentRequired) "Alert 2: Meter Deadline" else "Alert 2: Time Limit Expired",
+      subtitle = if (paymentRequired) "(pay or move by this time)" else "(at expiry)",
       timeLabel = expiryTimeLabel,
     )
   }
