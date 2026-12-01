@@ -58,6 +58,7 @@ fun SettingsScreen(
     uiState = uiState,
     onAutoTrackingToggle = viewModel::setAutoTrackingEnabled,
     onBuyMeACoffee = viewModel::buyMeACoffee,
+    onEmailBugReport = viewModel::emailBugReport,
     modifier = modifier,
   )
 }
@@ -67,6 +68,7 @@ private fun SettingsContent(
   uiState: SettingsUiState,
   onAutoTrackingToggle: (Boolean) -> Unit,
   onBuyMeACoffee: () -> Unit,
+  onEmailBugReport: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   NestedScaffold(
@@ -148,6 +150,27 @@ private fun SettingsContent(
               )
             },
             onClick = onBuyMeACoffee,
+            modifier = Modifier.padding(16.dp),
+          )
+        }
+      }
+
+      if (uiState.showDebugMenu) {
+        Spacer(modifier = Modifier.height(8.dp))
+        SectionHeader(text = "DEBUG", color = SagePrimary)
+        Card(
+          modifier = Modifier.fillMaxWidth(),
+          shape = RoundedCornerShape(16.dp),
+          colors =
+            CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+          SettingRow(
+            icon = ParkBuddyIcons.Warning,
+            iconBackgroundColor = SagePrimary,
+            iconTint = Color.White,
+            title = "Email parking debug report",
+            subtitle = "Includes precise recent locations and match scores",
+            onClick = onEmailBugReport,
             modifier = Modifier.padding(16.dp),
           )
         }

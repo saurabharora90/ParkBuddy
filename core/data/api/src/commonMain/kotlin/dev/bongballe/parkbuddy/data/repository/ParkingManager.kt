@@ -24,6 +24,7 @@ class ParkingManager(
   private val locationRepository: LocationRepository,
   private val repository: ParkingRepository,
   private val preferencesRepository: PreferencesRepository,
+  private val diagnosticsRepository: ParkingDiagnosticsRepository,
   private val reminderRepository: ReminderRepository,
   private val notificationManager: ReminderNotificationManager,
   private val analyticsTracker: AnalyticsTracker,
@@ -46,6 +47,12 @@ class ParkingManager(
     data object NoMatch : ParkingMatchDecision
   }
 
+  private data class ParkingMatchEvaluation(
+    val decision: ParkingMatchDecision,
+    val candidates: List<ParkingSpotMatch>,
+    val reason: String,
+  )
+
   suspend fun processParkingEvent() {
     log.d { "processParkingEvent: started" }
 
@@ -57,22 +64,29 @@ class ParkingManager(
     if (location == null) {
       if (locationResult.exceptionOrNull() is LocationRepository.PermissionException) {
         log.d { "processParkingEvent: location unavailable, reason=permission_denied" }
+        recordDiagnostics("decision=no_match\nreason=location_permission_denied")
         analyticsTracker.logEvent("parking_event_no_permission")
       } else if (locationResult.exceptionOrNull() is LocationRepository.EmptyLocation) {
         log.d { "processParkingEvent: location unavailable, reason=empty_location" }
+        recordDiagnostics("decision=no_match\nreason=empty_location")
         analyticsTracker.logEvent("parking_event_location_empty")
         notificationManager.sendLocationFailureNotification()
       } else {
         log.d {
           "processParkingEvent: location unavailable, reason=${locationResult.exceptionOrNull()}"
         }
+        recordDiagnostics(
+          "decision=no_match\nreason=location_error\nerror=${locationResult.exceptionOrNull()}"
+        )
       }
       return
     }
     log.d { "processParkingEvent: location=${location.toMatchDebugString()}" }
 
     val allSpots = repository.getAllSpots().first()
-    when (val decision = decideParkingMatch(location, allSpots)) {
+    val evaluation = evaluateParkingMatch(location, allSpots)
+    recordDiagnostics(evaluation.toDiagnosticReport(location, allSpots.size))
+    when (val decision = evaluation.decision) {
       is ParkingMatchDecision.Matched -> {
         val matchingSpot = decision.match.spot
         analyticsTracker.logEvent(
@@ -162,7 +176,12 @@ class ParkingManager(
   internal fun decideParkingMatch(
     location: Location,
     spots: List<ParkingSpot>,
-  ): ParkingMatchDecision {
+  ): ParkingMatchDecision = evaluateParkingMatch(location, spots).decision
+
+  private fun evaluateParkingMatch(
+    location: Location,
+    spots: List<ParkingSpot>,
+  ): ParkingMatchEvaluation {
     val candidates = findMatchingCandidates(location, spots)
     log.d {
       "decideParkingMatch: location=${location.toMatchDebugString()}, spots=${spots.size}, " +
@@ -173,14 +192,22 @@ class ParkingManager(
       candidates.firstOrNull()
         ?: run {
           log.d { "decideParkingMatch: decision=no_match, reason=no_candidates" }
-          return ParkingMatchDecision.NoMatch
+          return ParkingMatchEvaluation(
+            decision = ParkingMatchDecision.NoMatch,
+            candidates = candidates,
+            reason = "no_candidates",
+          )
         }
     if (best.confidence < MIN_AUTO_MATCH_CONFIDENCE) {
       log.d {
         "decideParkingMatch: decision=no_match, reason=low_confidence, " +
           "min=$MIN_AUTO_MATCH_CONFIDENCE, best=${best.toDebugString()}"
       }
-      return ParkingMatchDecision.NoMatch
+      return ParkingMatchEvaluation(
+        decision = ParkingMatchDecision.NoMatch,
+        candidates = candidates,
+        reason = "low_confidence",
+      )
     }
 
     val second = candidates.getOrNull(1)
@@ -199,7 +226,11 @@ class ParkingManager(
           "threshold=${competingCenterlineAmbiguityThreshold(location).roundToPlaces(1)}m, " +
           "best=${best.toDebugString()}, competing=${competingCenterline.toDebugString()}"
       }
-      return ParkingMatchDecision.Ambiguous(candidates.take(MAX_AMBIGUOUS_CANDIDATES))
+      return ParkingMatchEvaluation(
+        decision = ParkingMatchDecision.Ambiguous(candidates.take(MAX_AMBIGUOUS_CANDIDATES)),
+        candidates = candidates,
+        reason = "competing_centerline",
+      )
     }
 
     if (second != null && best.confidence - second.confidence < MIN_AUTO_MATCH_CONFIDENCE_GAP) {
@@ -209,11 +240,19 @@ class ParkingManager(
           "minGap=$MIN_AUTO_MATCH_CONFIDENCE_GAP, best=${best.toDebugString()}, " +
           "second=${second.toDebugString()}"
       }
-      return ParkingMatchDecision.Ambiguous(candidates.take(MAX_AMBIGUOUS_CANDIDATES))
+      return ParkingMatchEvaluation(
+        decision = ParkingMatchDecision.Ambiguous(candidates.take(MAX_AMBIGUOUS_CANDIDATES)),
+        candidates = candidates,
+        reason = "confidence_gap",
+      )
     }
 
     log.d { "decideParkingMatch: decision=matched, match=${best.toDebugString()}" }
-    return ParkingMatchDecision.Matched(best)
+    return ParkingMatchEvaluation(
+      decision = ParkingMatchDecision.Matched(best),
+      candidates = candidates,
+      reason = "confident_match",
+    )
   }
 
   internal fun findMatchingCandidates(
@@ -399,6 +438,36 @@ class ParkingManager(
 
   private fun List<ParkingSpotMatch>.toTopCandidatesDebugString(): String =
     take(MAX_DEBUG_CANDIDATES).joinToString(" | ") { match -> match.toDebugString() }
+
+  private fun ParkingMatchEvaluation.toDiagnosticReport(
+    location: Location,
+    spotCount: Int,
+  ): String = buildString {
+    val decisionName =
+      when (decision) {
+        is ParkingMatchDecision.Matched -> "matched"
+        is ParkingMatchDecision.Ambiguous -> "ambiguous"
+        ParkingMatchDecision.NoMatch -> "no_match"
+      }
+    appendLine("decision=$decisionName")
+    appendLine("reason=$reason")
+    appendLine("location=${location.toMatchDebugString()}")
+    appendLine("searched_spots=$spotCount")
+    appendLine("candidate_count=${candidates.size}")
+    appendLine("top_candidates:")
+    if (candidates.isEmpty()) {
+      appendLine("  none")
+    } else {
+      candidates.take(MAX_DEBUG_CANDIDATES).forEachIndexed { index, match ->
+        appendLine("  ${index + 1}. ${match.toDebugString()}")
+      }
+    }
+  }
+
+  private suspend fun recordDiagnostics(details: String) {
+    runCatching { diagnosticsRepository.record(details) }
+      .onFailure { error -> log.w(error) { "Failed to persist parking diagnostics" } }
+  }
 
   private fun ParkingSpotMatch.toDebugString(): String {
     val spot = spot

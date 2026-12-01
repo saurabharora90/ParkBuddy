@@ -3,6 +3,7 @@ package dev.parkbuddy.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.bongballe.parkbuddy.AppConfig
+import dev.bongballe.parkbuddy.data.repository.ParkingDiagnosticsRepository
 import dev.bongballe.parkbuddy.data.repository.PreferencesRepository
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
@@ -20,6 +21,8 @@ import kotlinx.coroutines.launch
 class SettingsViewModel(
   private val preferencesRepository: PreferencesRepository,
   private val appConfig: AppConfig,
+  private val diagnosticsRepository: ParkingDiagnosticsRepository,
+  private val bugReportSharer: BugReportSharer,
 ) : ViewModel() {
 
   val uiState: StateFlow<SettingsUiState> =
@@ -28,6 +31,7 @@ class SettingsViewModel(
         SettingsUiState(
           isAutoTrackingEnabled = isAutoTrackingEnabled,
           appVersion = "V${appConfig.versionName}",
+          showDebugMenu = appConfig.isDebug,
         )
       }
       .stateIn(
@@ -43,6 +47,19 @@ class SettingsViewModel(
   fun buyMeACoffee() {
     // implement this before release -> Github sponsors?
   }
+
+  fun emailBugReport() {
+    viewModelScope.launch {
+      bugReportSharer.share(
+        subject = "ParkBuddy parking detection report",
+        report = diagnosticsRepository.buildReport(),
+      )
+    }
+  }
 }
 
-data class SettingsUiState(val isAutoTrackingEnabled: Boolean = true, val appVersion: String = "")
+data class SettingsUiState(
+  val isAutoTrackingEnabled: Boolean = true,
+  val appVersion: String = "",
+  val showDebugMenu: Boolean = false,
+)
