@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
 package dev.bongballe.parkbuddy.data.sf.database.di
 
 import androidx.room.Room

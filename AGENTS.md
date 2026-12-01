@@ -98,7 +98,7 @@ ParkingRestrictionState (sealed class) - what it means for the user RIGHT NOW
 ./gradlew :core:data:sf-impl:testAndroidHostTest --tests "*ParkingRepositoryImplTest*"
 
 # iOS
-./gradlew :iosExport:linkDebugFrameworkIosSimulatorArm64   # Build KMP framework for iOS Simulator
+./gradlew :composeApp:linkDebugFrameworkIosSimulatorArm64   # Build KMP framework for iOS Simulator
 cd iosApp && xcodegen generate                             # Generate Xcode project from project.yml
 xcodebuild build \
   -project iosApp/ParkBuddy.xcodeproj \
@@ -116,7 +116,7 @@ xcodebuild build \
   directly; edit `project.yml` and regenerate.
 * **Deployment target**: iOS 18.0
 * **Framework**: Static framework at
-  `iosExport/build/bin/iosSimulatorArm64/debugFramework/ParkBuddyShared.framework`
+  `composeApp/build/bin/iosSimulatorArm64/debugFramework/ParkBuddyShared.framework`
 * **Compose resources**: The `syncComposeResourcesForIos` Gradle task must run inside Xcode
   (needs `$BUILT_PRODUCTS_DIR`). It copies fonts and images into the app bundle.
 * **SKIE**: Disabled until it supports Kotlin 2.3.20. Without SKIE, Kotlin suspend functions
@@ -162,7 +162,7 @@ Use `@DependencyGraph` and Metro's graph generation instead of Hilt/Dagger.
 class MyViewModel(...) : ViewModel()
 ```
 
-**iOS DI**: `IosAppGraph` in `:iosExport` module. Created in Swift via
+**iOS DI**: `IosAppGraph` in `:composeApp` module. Created in Swift via
 `IosAppGraphCompanion.shared.create(analyticsTracker:)`. The `metroViewModelFactory` is provided
 to CMP via
 `CompositionLocalProvider(LocalMetroViewModelFactory provides graph.metroViewModelFactory)`.
