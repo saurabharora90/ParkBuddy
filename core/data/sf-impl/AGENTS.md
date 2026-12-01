@@ -17,7 +17,7 @@ resources). At runtime, `refreshData()` downloads fresh JSON from the network an
 | Meter policies | Socrata `qq7v-hds4` | ~123K | POST_ID |
 | Meter schedules | Socrata `6cqg-dxku` | ~72K | POST_ID |
 | Blockface rates | ArcGIS ODS Layer 4 | 2,795 | BLOCKFACE_ID |
-| **Exclusions** | Local `exclusions.json` | 410 | CNN (direct lookup) |
+| **Exclusions** | Local `exclusions.json` | 494 | CNN, optional side (direct lookup) |
 
 ArcGIS base: `https://services.sfmta.com/arcgis/rest/services/Parking/`
 Socrata base: `https://data.sfgov.org/`
@@ -31,14 +31,21 @@ Socrata base: `https://data.sfgov.org/`
 4. **Meter bridges**: Build `blockfaceToCnn` from meter `STREET_SEG_CTRLN_ID` field.
 5. **Seed sweeping contexts**: Create `UnifiedSegmentContext` for each CNN+side with sweeping data.
 6. **Index meter schedules/policies**: Group by POST_ID.
-7. **Merge meter data**: For each metered blockface, find CNN (explicit or spatial), merge schedules.
+7. **Merge meter data**: For each metered blockface, collect every matching CNN (explicit
+   `STREET_SEG_CTRLN_ID`, spatial overlap, and meter street address inside the CNN's address
+   range) and merge schedules into all of them. The explicit CNN is only a hint; one blockface
+   often spans several CNNs.
 8. **Spatial-match regulations**: Match regulation polylines to backbone CNNs via `matchPolyline`.
    Forbidden regs get per-CNN ratio filter: skip if regulation < 40% of block length.
+   Matches whose direction differs from the regulation by more than 35° are dropped (cross streets).
 9. **Apply exclusions**: For each CNN in `exclusions.json`, inject `Forbidden(NO_PARKING)` 24/7.
    Direct CNN lookup, no spatial matching. Covers transit-only lanes (Market, Mission, Geary, etc.)
    and other known unparkable streets (Embarcadero) that SFMTA APIs don't have regulation data for.
-10. **Merge sweeping-only**: Absorb adjacent sweeping-only CNNs into regulated neighbors.
-11. **Resolve timelines**: `TimelineResolver` flattens all intervals per CNN+side into entities.
+10. **Resolve timelines**: `TimelineResolver` flattens all intervals per CNN+side into entities.
+    Sweeping-only CNNs stay separate spots with `hasKnownParkingRules = false` (shown as "rules
+    unknown", not free). Sweeping-only placeholders with a `0-0` address range are dropped.
+11. **Meter split**: If the first meter address sits well inside a metered CNN's address range,
+    the spot is split into an open sub-span and a metered sub-span at the projected meter point.
 
 Nameless contexts fall back to `matcher.getStreetNameByCnn()` (from centerline data).
 
@@ -64,15 +71,16 @@ Exclusions use direct CNN lookup (no spatial matching).
 
 CNN-based no-parking overrides for streets that SFMTA APIs don't cover with regulation data.
 Generated from SFMTA transit lane data (DataSF/master/FeatureServer/10) plus manually identified
-gap blocks (Market St east of 3rd, Embarcadero). Currently 410 CNNs across ~30 streets.
+gap blocks (Market St east of 3rd, Embarcadero). Currently 494 entries.
 
 To add a new exclusion: add `{"cnn": "<CNN>", "street": "<STREET NAME>"}` to the JSON array,
-regenerate the DB, bump `DB_VERSION`.
+regenerate the DB, bump `DB_VERSION`. Add `"side": "LEFT"` or `"RIGHT"` to exclude only one side.
 
 ## Known Limitations
 
 * **Sub-CNN segments**: Data keyed by (CNN, side) = entire block face. A partial no-parking zone
-  (bus stop on 30% of block) can't be represented separately.
+  (bus stop on 30% of block) can't be represented separately. The only exception is the meter
+  split in step 11.
 
 ## Local DB Verification (fast loop, no device needed)
 

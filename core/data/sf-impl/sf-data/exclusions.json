@@ -168,6 +168,26 @@
     "street": "SANSOME ST"
   },
   {
+    "cnn": "11938000",
+    "street": "SKYLINE BLVD"
+  },
+  {
+    "cnn": "11939000",
+    "street": "SKYLINE BLVD"
+  },
+  {
+    "cnn": "11940000",
+    "street": "SKYLINE BLVD"
+  },
+  {
+    "cnn": "11941000",
+    "street": "SKYLINE BLVD"
+  },
+  {
+    "cnn": "11942000",
+    "street": "SKYLINE BLVD"
+  },
+  {
     "cnn": "12110000",
     "street": "STARR KING WAY"
   },
@@ -404,6 +424,10 @@
     "street": "TARAVAL ST"
   },
   {
+    "cnn": "12532006",
+    "street": "TERRY A FRANCOIS BLVD"
+  },
+  {
     "cnn": "12547101",
     "street": "THE EMBARCADERO"
   },
@@ -452,6 +476,26 @@
     "street": "THE EMBARCADERO"
   },
   {
+    "cnn": "12759000",
+    "street": "TWIN PEAKS BLVD"
+  },
+  {
+    "cnn": "12760000",
+    "street": "TWIN PEAKS BLVD"
+  },
+  {
+    "cnn": "12761000",
+    "street": "TWIN PEAKS BLVD"
+  },
+  {
+    "cnn": "12762000",
+    "street": "TWIN PEAKS BLVD"
+  },
+  {
+    "cnn": "12763000",
+    "street": "TWIN PEAKS BLVD"
+  },
+  {
     "cnn": "13577101",
     "street": "WEST PORTAL AVE"
   },
@@ -466,6 +510,102 @@
   {
     "cnn": "13580201",
     "street": "WEST PORTAL AVE"
+  },
+  {
+    "cnn": "15017101",
+    "street": "MISSION BAY BLVD SOUTH"
+  },
+  {
+    "cnn": "15017201",
+    "street": "MISSION BAY BLVD NORTH"
+  },
+  {
+    "cnn": "15018101",
+    "street": "MISSION BAY BLVD SOUTH"
+  },
+  {
+    "cnn": "15018201",
+    "street": "MISSION BAY BLVD NORTH"
+  },
+  {
+    "cnn": "15019101",
+    "street": "MISSION BAY BLVD SOUTH"
+  },
+  {
+    "cnn": "15019201",
+    "street": "MISSION BAY BLVD NORTH"
+  },
+  {
+    "cnn": "15020101",
+    "street": "MISSION BAY BLVD SOUTH"
+  },
+  {
+    "cnn": "15020201",
+    "street": "MISSION BAY BLVD NORTH"
+  },
+  {
+    "cnn": "15021201",
+    "street": "MISSION BAY BLVD NORTH"
+  },
+  {
+    "cnn": "15023102",
+    "street": "MISSION BAY DR"
+  },
+  {
+    "cnn": "15023103",
+    "street": "MISSION BAY DR"
+  },
+  {
+    "cnn": "15023203",
+    "street": "MISSION BAY DR"
+  },
+  {
+    "cnn": "15023204",
+    "street": "MISSION BAY DR"
+  },
+  {
+    "cnn": "15031000",
+    "street": "WARRIORS WAY"
+  },
+  {
+    "cnn": "15032000",
+    "street": "WARRIORS WAY"
+  },
+  {
+    "cnn": "15048000",
+    "street": "TERRY A FRANCOIS BLVD"
+  },
+  {
+    "cnn": "15188000",
+    "street": "MISSION BAY CIR"
+  },
+  {
+    "cnn": "15189000",
+    "street": "MISSION BAY CIR"
+  },
+  {
+    "cnn": "15190000",
+    "street": "MISSION BAY CIR"
+  },
+  {
+    "cnn": "15191000",
+    "street": "MISSION BAY CIR"
+  },
+  {
+    "cnn": "15192000",
+    "street": "MISSION BAY CIR"
+  },
+  {
+    "cnn": "19991101",
+    "street": "CHANNEL"
+  },
+  {
+    "cnn": "19991201",
+    "street": "CHANNEL"
+  },
+  {
+    "cnn": "19992000",
+    "street": "CHANNEL"
   },
   {
     "cnn": "2838000",
@@ -558,6 +698,14 @@
   {
     "cnn": "4083000",
     "street": "CLAY ST"
+  },
+  {
+    "cnn": "4532000",
+    "street": "CRISP RD"
+  },
+  {
+    "cnn": "4533000",
+    "street": "CRISP RD"
   },
   {
     "cnn": "4985000",
@@ -740,6 +888,62 @@
     "street": "GEARY ST"
   },
   {
+    "cnn": "6431101",
+    "street": "GREAT HWY"
+  },
+  {
+    "cnn": "6431201",
+    "street": "GREAT HWY"
+  },
+  {
+    "cnn": "6432101",
+    "street": "GREAT HWY"
+  },
+  {
+    "cnn": "6432201",
+    "street": "GREAT HWY"
+  },
+  {
+    "cnn": "6433101",
+    "street": "GREAT HWY"
+  },
+  {
+    "cnn": "6433201",
+    "street": "GREAT HWY"
+  },
+  {
+    "cnn": "6434101",
+    "street": "GREAT HWY"
+  },
+  {
+    "cnn": "6434201",
+    "street": "GREAT HWY"
+  },
+  {
+    "cnn": "6435101",
+    "street": "GREAT HWY"
+  },
+  {
+    "cnn": "6435201",
+    "street": "GREAT HWY"
+  },
+  {
+    "cnn": "6436101",
+    "street": "GREAT HWY"
+  },
+  {
+    "cnn": "6436201",
+    "street": "GREAT HWY"
+  },
+  {
+    "cnn": "6437101",
+    "street": "GREAT HWY"
+  },
+  {
+    "cnn": "6437201",
+    "street": "GREAT HWY"
+  },
+  {
     "cnn": "6602000",
     "street": "HAIGHT ST"
   },
@@ -754,6 +958,18 @@
   {
     "cnn": "6605000",
     "street": "HAIGHT ST"
+  },
+  {
+    "cnn": "6690000",
+    "street": "HARNEY WAY"
+  },
+  {
+    "cnn": "6691000",
+    "street": "HARNEY WAY"
+  },
+  {
+    "cnn": "6692000",
+    "street": "HARNEY WAY"
   },
   {
     "cnn": "697000",
@@ -1022,6 +1238,123 @@
   {
     "cnn": "7685000",
     "street": "JUDAH ST"
+  },
+  {
+    "cnn": "7831201",
+    "street": "KING ST",
+    "side": "RIGHT"
+  },
+  {
+    "cnn": "7833101",
+    "street": "KING ST"
+  },
+  {
+    "cnn": "7834201",
+    "street": "KING ST"
+  },
+  {
+    "cnn": "8508000",
+    "street": "GREAT HWY"
+  },
+  {
+    "cnn": "8509000",
+    "street": "GREAT HWY"
+  },
+  {
+    "cnn": "8510000",
+    "street": "LOWER GREAT HWY"
+  },
+  {
+    "cnn": "8512001",
+    "street": "LOWER GREAT HWY"
+  },
+  {
+    "cnn": "8512002",
+    "street": "LOWER GREAT HWY"
+  },
+  {
+    "cnn": "8513000",
+    "street": "LOWER GREAT HWY"
+  },
+  {
+    "cnn": "8514000",
+    "street": "LOWER GREAT HWY"
+  },
+  {
+    "cnn": "8515000",
+    "street": "LOWER GREAT HWY"
+  },
+  {
+    "cnn": "8517000",
+    "street": "LOWER GREAT HWY"
+  },
+  {
+    "cnn": "8518000",
+    "street": "LOWER GREAT HWY"
+  },
+  {
+    "cnn": "8519000",
+    "street": "LOWER GREAT HWY"
+  },
+  {
+    "cnn": "8520000",
+    "street": "LOWER GREAT HWY"
+  },
+  {
+    "cnn": "8521000",
+    "street": "LOWER GREAT HWY"
+  },
+  {
+    "cnn": "8522000",
+    "street": "LOWER GREAT HWY"
+  },
+  {
+    "cnn": "8523000",
+    "street": "LOWER GREAT HWY"
+  },
+  {
+    "cnn": "8524000",
+    "street": "LOWER GREAT HWY"
+  },
+  {
+    "cnn": "8702201",
+    "street": "MARINA BLVD"
+  },
+  {
+    "cnn": "8703201",
+    "street": "MARINA BLVD"
+  },
+  {
+    "cnn": "8703202",
+    "street": "MARINA BLVD"
+  },
+  {
+    "cnn": "8704201",
+    "street": "MARINA BLVD"
+  },
+  {
+    "cnn": "8705201",
+    "street": "MARINA BLVD"
+  },
+  {
+    "cnn": "8706201",
+    "street": "MARINA BLVD"
+  },
+  {
+    "cnn": "8707201",
+    "street": "MARINA BLVD"
+  },
+  {
+    "cnn": "8708201",
+    "street": "MARINA BLVD"
+  },
+  {
+    "cnn": "8709201",
+    "street": "MARINA BLVD"
+  },
+  {
+    "cnn": "8709202",
+    "street": "MARINA BLVD"
   },
   {
     "cnn": "8737101",
@@ -1638,5 +1971,9 @@
   {
     "cnn": "9736000",
     "street": "OFARRELL ST"
+  },
+  {
+    "cnn": "9747201",
+    "street": "OSHAUGHNESSY BLVD"
   }
 ]

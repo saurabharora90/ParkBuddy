@@ -44,10 +44,13 @@ import dev.bongballe.parkbuddy.model.SweepingSchedule
 import dev.bongballe.parkbuddy.model.Weekday
 import dev.bongballe.parkbuddy.qualifier.WithDispatcherType
 import dev.bongballe.parkbuddy.util.LocationUtils
+import dev.bongballe.parkbuddy.util.toRadians
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlin.math.cos
+import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -89,13 +92,17 @@ class ParkingRepositoryImpl(
     val sweepingSchedules: MutableList<ArcGisFeature<ArcGisCleaningAttrs>> = mutableListOf(),
     val meterPolicies: MutableList<MeterPolicyResponse> = mutableListOf(),
     val meterSchedules: MutableList<MeterScheduleResponse> = mutableListOf(),
+    val meterEvidence: MutableList<MeterEvidence> = mutableListOf(),
   )
 
   companion object {
     private val log = Logger.withTag("ParkingRepository")
     private const val MATCHING_THRESHOLD_METERS = 20.0
+    private const val REGULATION_ALIGNMENT_THRESHOLD_DEGREES = 35.0
+    private const val MIN_METER_SPLIT_ADDRESS_GAP = 10
     private const val API_BATCH_LIMIT = 5000
     private val RPP_EXCEPTION_REGEX = Regex("Except Area ([A-Z])", RegexOption.IGNORE_CASE)
+    private val FALLBACK_METER_FLAGS = setOf("M", "T")
   }
 
   override suspend fun hasSpots(): Boolean = dao.getSpotCount() > 0
@@ -125,6 +132,8 @@ class ParkingRepositoryImpl(
     val sweepingSchedules: List<SweepingScheduleEntity>,
     val hasParkingData: Boolean,
   )
+
+  private data class ExclusionKey(val cnn: String, val side: StreetSide?)
 
   // ── Internal pipeline: read downloaded JSON files and rebuild DB ──
 
@@ -267,15 +276,19 @@ class ParkingRepositoryImpl(
     }
   }
 
-  private suspend fun readExclusions(): Set<String> {
+  private suspend fun readExclusions(): Set<ExclusionKey> {
     val source =
       try {
         fileReader.read(SfDataFiles.EXCLUSIONS)
-      } catch (_: Exception) {
+      } catch (_: IllegalStateException) {
+        return emptySet()
+      } catch (_: kotlinx.io.IOException) {
         return emptySet()
       }
     return try {
-      json.decodeFromBufferedSource<List<ExclusionEntry>>(source).mapTo(mutableSetOf()) { it.cnn }
+      json.decodeFromBufferedSource<List<ExclusionEntry>>(source).mapTo(mutableSetOf()) {
+        ExclusionKey(it.cnn, it.side?.toExclusionSide())
+      }
     } finally {
       source.close()
     }
@@ -321,6 +334,24 @@ class ParkingRepositoryImpl(
     val addrRange: String?,
   )
 
+  private data class MeterEvidence(val address: Int, val latitude: Double?, val longitude: Double?)
+
+  private data class AddressRange(val from: Int, val to: Int) {
+    val low: Int = minOf(from, to)
+    val high: Int = maxOf(from, to)
+
+    fun contains(address: Int): Boolean = address in low..high
+
+    fun display(from: Int = low, to: Int = high): String = "$from-$to"
+  }
+
+  private data class MeterSplit(
+    val openRange: String,
+    val meteredRange: String,
+    val openGeometry: Geometry,
+    val meteredGeometry: Geometry,
+  )
+
   private suspend fun buildDbFromData(
     centerlines: List<StreetCenterlineResponse>,
     cleaningFeatures: List<ArcGisFeature<ArcGisCleaningAttrs>>,
@@ -331,7 +362,7 @@ class ParkingRepositoryImpl(
     blockfaceRateFeatures: List<ArcGisFeature<ArcGisBlockfaceRateAttrs>>,
     allMeterPolicies: List<MeterPolicyResponse>,
     allMeterSchedules: List<MeterScheduleResponse>,
-    exclusionCnns: Set<String> = emptySet(),
+    exclusionKeys: Set<ExclusionKey> = emptySet(),
   ): Boolean {
     val result =
       withContext(ioDispatcher) {
@@ -462,23 +493,23 @@ class ParkingRepositoryImpl(
           val bf = blockfaceIndex[bfId] ?: continue
           val bfSide = bf.side ?: StreetSide.RIGHT
 
-          // Fast path: if explicit CNN exists in backbone, skip expensive spatial matching.
-          // Spatial matching is only needed when blockfaces span multiple CNN segments.
           val explicitCnn = blockfaceToCnn[bfId]
-          val allCnns =
-            if (explicitCnn != null && matcher.hasCnn(explicitCnn)) {
-              setOf(explicitCnn)
-            } else {
-              val spatialMatches =
-                matcher
-                  .matchPolyline(bf.geometry, MATCHING_THRESHOLD_METERS)
-                  .filter { it.side == bfSide }
-                  .map { it.cnn }
-              buildSet {
-                if (explicitCnn != null) add(explicitCnn)
-                addAll(spatialMatches)
-              }
-            }
+          val spatialMatches =
+            matcher
+              .matchPolyline(bf.geometry, MATCHING_THRESHOLD_METERS)
+              .filter { it.side == bfSide }
+              .map { it.cnn }
+          val addressMatchedMetersByCnn =
+            findAddressMatchedMetersByCnn(unifiedContexts, meters, bfSide, bf.streetName)
+          val addressMatchedCnns = addressMatchedMetersByCnn.keys
+          val allCnns = buildSet {
+            // Meter records often carry one STREET_SEG_CTRLN_ID even when the metered blockface
+            // geometry spans multiple centerline CNNs. Treat it as a hint, then keep all
+            // spatially-overlapping CNNs so schedules are not collapsed onto a single segment.
+            if (explicitCnn != null) add(explicitCnn)
+            addAll(spatialMatches)
+            addAll(addressMatchedCnns)
+          }
 
           val targetIds = if (allCnns.isNotEmpty()) allCnns else setOf("bf_$bfId")
 
@@ -500,15 +531,49 @@ class ParkingRepositoryImpl(
               cleaningByCnnSide["$segId:$sideStr"]?.let { ctx.sweepingSchedules.addAll(it) }
             }
 
-            for (m in meters) {
+            val contextMeters =
+              filterMetersForContext(
+                ctx,
+                if (segId in addressMatchedCnns) checkNotNull(addressMatchedMetersByCnn[segId])
+                else meters,
+              )
+
+            for (m in contextMeters) {
               val pid = m.attributes.postId ?: continue
-              meterPoliciesByPostId[pid]?.let { ctx.meterPolicies.addAll(it) }
+              val policies = meterPoliciesByPostId[pid].orEmpty()
+              val schedules = meterSchedulesByPostId[pid].orEmpty()
+              var hasMeterEvidence = false
+              if (policies.isNotEmpty()) {
+                ctx.meterPolicies.addAll(policies)
+                hasMeterEvidence = true
+              }
               if (ctx.meterPolicies.isEmpty()) {
-                meterSchedulesByPostId[pid]?.let { ctx.meterSchedules.addAll(it) }
+                if (schedules.isNotEmpty()) {
+                  ctx.meterSchedules.addAll(schedules)
+                  hasMeterEvidence = true
+                }
+              }
+              if (hasMeterEvidence) {
+                m.attributes.streetNum?.toInt()?.let { address ->
+                  ctx.meterEvidence.add(
+                    MeterEvidence(
+                      address = address,
+                      latitude = m.attributes.latitude ?: m.geometry?.y,
+                      longitude = m.attributes.longitude ?: m.geometry?.x,
+                    )
+                  )
+                }
               }
             }
 
-            if (ctx.meterPolicies.isEmpty() && ctx.meterSchedules.isEmpty()) {
+            val hasFallbackMeterEvidence = contextMeters.any {
+              it.attributes.activeMeterFlag in FALLBACK_METER_FLAGS
+            }
+            if (
+              hasFallbackMeterEvidence &&
+                ctx.meterPolicies.isEmpty() &&
+                ctx.meterSchedules.isEmpty()
+            ) {
               val rateAttrs = blockfaceRatesByBfId[bfId]
               val rateIntervals =
                 BlockfaceRateParser.parse(rateAttrs?.rateSched, ctx.rppAreas.toList())
@@ -528,7 +593,13 @@ class ParkingRepositoryImpl(
           val isForbiddenReg =
             regType == ParkingRegulation.NO_PARKING || regType == ParkingRegulation.NO_STOPPING
 
-          var overlaps = matcher.matchPolyline(poly, MATCHING_THRESHOLD_METERS)
+          val rawOverlaps = matcher.matchPolyline(poly, MATCHING_THRESHOLD_METERS)
+          var overlaps = rawOverlaps.filter { match ->
+            val bearingDelta = LocationUtils.polylineBearingDelta(poly, match.geometry)
+            bearingDelta == null || bearingDelta <= REGULATION_ALIGNMENT_THRESHOLD_DEGREES
+          }
+
+          if (rawOverlaps.isNotEmpty() && overlaps.isEmpty()) continue
 
           // Filter partial-block no-parking regulations per CNN. A driveway, hydrant, or bus
           // stop covers a small fraction of a block and should not make the whole block Forbidden.
@@ -615,12 +686,14 @@ class ParkingRepositoryImpl(
         // Only apply to contexts that have no real regulation/meter data. If one side of a
         // CNN has meters and the other is sweeping-only, only the sweeping-only side gets excluded.
         for ((_, ctx) in unifiedContexts) {
-          if (ctx.cnn !in exclusionCnns) continue
+          val isExcluded =
+            ExclusionKey(ctx.cnn, null) in exclusionKeys ||
+              ExclusionKey(ctx.cnn, ctx.side) in exclusionKeys
+          if (!isExcluded) continue
           val hasRealData =
-            ctx.regulation != null ||
+            ctx.candidateIntervals.isNotEmpty() ||
               ctx.meterPolicies.isNotEmpty() ||
-              ctx.meterSchedules.isNotEmpty() ||
-              ctx.candidateIntervals.isNotEmpty()
+              ctx.meterSchedules.isNotEmpty()
           if (hasRealData) continue
           ctx.candidateIntervals.add(
             ParkingInterval(
@@ -632,66 +705,6 @@ class ParkingRepositoryImpl(
             )
           )
         }
-
-        // ── Merge sweeping-only contexts into adjacent neighbors ──
-        //
-        // SFMTA splits blocks into multiple CNN segments. A sweeping-only segment
-        // adjacent to a regulated/metered segment on the same street+side is the same
-        // physical block. Absorb it into the neighbor to avoid duplicate map lines.
-        //
-        // Index by (streetName, side) for O(1) candidate lookup instead of linear scan.
-        val sweepingOnlyKeys =
-          unifiedContexts.entries
-            .filter { (_, ctx) ->
-              ctx.sweepingSchedules.isNotEmpty() &&
-                ctx.regulation == null &&
-                ctx.meterPolicies.isEmpty() &&
-                ctx.meterSchedules.isEmpty() &&
-                ctx.candidateIntervals.isEmpty()
-            }
-            .map { it.key }
-            .toSet()
-
-        val neighborIndex =
-          mutableMapOf<Pair<String, StreetSide>, MutableList<Pair<String, StreetSide>>>()
-        for ((key, ctx) in unifiedContexts) {
-          if (key in sweepingOnlyKeys) continue
-          val street = ctx.streetName?.lowercase() ?: continue
-          neighborIndex.getOrPut(street to ctx.side) { mutableListOf() }.add(key)
-        }
-
-        val absorbed = mutableSetOf<Pair<String, StreetSide>>()
-        for (soKey in sweepingOnlyKeys) {
-          val soCtx = unifiedContexts[soKey] ?: continue
-          val soGeom = soCtx.curbsideGeometry ?: soCtx.centerline ?: continue
-          val soStreet = soCtx.streetName?.lowercase() ?: continue
-
-          val candidates = neighborIndex[soStreet to soCtx.side] ?: continue
-          val neighbor = candidates.firstOrNull { key ->
-            key !in absorbed &&
-              geometriesAdjacent(
-                soGeom,
-                unifiedContexts[key]?.let { it.curbsideGeometry ?: it.centerline },
-              )
-          }
-
-          if (neighbor != null) {
-            val nCtx = unifiedContexts[neighbor] ?: continue
-            nCtx.sweepingSchedules.addAll(soCtx.sweepingSchedules)
-            if (nCtx.blockLimits != null && soCtx.blockLimits != null) {
-              nCtx.blockLimits =
-                mergeBlockLimits(
-                  requireNotNull(nCtx.blockLimits),
-                  requireNotNull(soCtx.blockLimits),
-                )
-            } else if (nCtx.blockLimits == null) {
-              nCtx.blockLimits = soCtx.blockLimits
-            }
-            nCtx.rppAreas.addAll(soCtx.rppAreas)
-            absorbed.add(soKey)
-          }
-        }
-        for (key in absorbed) unifiedContexts.remove(key)
 
         // ── Resolve timelines and build entities ──
         val spots = mutableListOf<ParkingSpotEntity>()
@@ -711,17 +724,22 @@ class ParkingRepositoryImpl(
               ctx.sweepingSchedules.isNotEmpty()
           if (!hasAnyData) continue
 
+          val hasRealData =
+            ctx.candidateIntervals.isNotEmpty() ||
+              ctx.meterPolicies.isNotEmpty() ||
+              ctx.meterSchedules.isNotEmpty()
+          if (!hasRealData && isZeroAddressRange(ctx.blockLimits)) continue
+
           val geom =
             when {
               ctx.centerline != null ->
                 CoordinateMatcher.offsetGeometry(checkNotNull(ctx.centerline), ctx.side)
+
               ctx.curbsideGeometry != null -> ctx.curbsideGeometry
               else -> null
             } ?: continue
 
           val sId = "cnn_${ctx.cnn}_${ctx.side.name}"
-
-          addSweepingSchedules(sId, ctx.sweepingSchedules, sweeping)
 
           val meterIntervals =
             when {
@@ -756,20 +774,60 @@ class ParkingRepositoryImpl(
               ctx.cnn
             }
 
-          spots.add(
-            ParkingSpotEntity(
-              sId,
-              geom,
-              ctx.centerline,
-              ctx.streetName?.toTitleCase(),
-              ctx.blockLimits,
-              ctx.neighborhood,
-              ctx.rppAreas.toList().sorted(),
-              timeline,
-              realCnn,
-              ctx.side,
+          val split = if (meterIntervals.isNotEmpty()) meterSplitForContext(ctx, geom) else null
+          if (split == null) {
+            addSweepingSchedules(sId, ctx.sweepingSchedules, sweeping)
+            spots.add(
+              ParkingSpotEntity(
+                sId,
+                geom,
+                ctx.centerline,
+                ctx.streetName?.toTitleCase(),
+                ctx.blockLimits,
+                ctx.neighborhood,
+                ctx.rppAreas.toList().sorted(),
+                hasRealData,
+                timeline,
+                realCnn,
+                ctx.side,
+              )
             )
-          )
+          } else {
+            val openId = "${sId}_${split.openRange.replace("-", "_")}"
+            val meteredId = "${sId}_${split.meteredRange.replace("-", "_")}"
+            addSweepingSchedules(openId, ctx.sweepingSchedules, sweeping)
+            addSweepingSchedules(meteredId, ctx.sweepingSchedules, sweeping)
+            spots.add(
+              ParkingSpotEntity(
+                openId,
+                split.openGeometry,
+                ctx.centerline,
+                ctx.streetName?.toTitleCase(),
+                split.openRange,
+                ctx.neighborhood,
+                ctx.rppAreas.toList().sorted(),
+                candidatesWithRpp.isNotEmpty(),
+                TimelineResolver.resolve(candidatesWithRpp),
+                realCnn,
+                ctx.side,
+              )
+            )
+            spots.add(
+              ParkingSpotEntity(
+                meteredId,
+                split.meteredGeometry,
+                ctx.centerline,
+                ctx.streetName?.toTitleCase(),
+                split.meteredRange,
+                ctx.neighborhood,
+                ctx.rppAreas.toList().sorted(),
+                true,
+                timeline,
+                realCnn,
+                ctx.side,
+              )
+            )
+          }
         }
         log.d { "buildDbFromData: spots=${spots.size}, sweeping=${sweeping.size}" }
         ProcessingResult(spots, sweeping, spots.isNotEmpty())
@@ -878,6 +936,216 @@ class ParkingRepositoryImpl(
     val s = start.hour * 60 + start.minute
     val e = end.hour * 60 + end.minute
     return if (e > s) e - s else (1440 - s + e)
+  }
+
+  private fun findAddressMatchedMetersByCnn(
+    contexts: Map<Pair<String, StreetSide>, UnifiedSegmentContext>,
+    meters: List<ArcGisFeature<ArcGisMeterAttrs>>,
+    side: StreetSide,
+    streetName: String,
+  ): Map<String, List<ArcGisFeature<ArcGisMeterAttrs>>> {
+    val normalizedStreet = normalizeStreetName(streetName)
+    if (normalizedStreet.isEmpty()) return emptyMap()
+
+    val metersByAddress = meters.mapNotNull { meter ->
+      meter.attributes.streetNum?.toInt()?.let { it to meter }
+    }
+    if (metersByAddress.isEmpty()) return emptyMap()
+
+    return contexts.values
+      .asSequence()
+      .filter { it.side == side }
+      .filter { it.sweepingSchedules.isNotEmpty() }
+      .filter { normalizeStreetName(it.streetName.orEmpty()) == normalizedStreet }
+      .mapNotNull { ctx ->
+        val range = parseAddressRange(ctx.blockLimits) ?: return@mapNotNull null
+        val matchingMeters =
+          metersByAddress.filter { (address, _) -> range.contains(address) }.map { it.second }
+        if (matchingMeters.isEmpty()) null else ctx.cnn to matchingMeters
+      }
+      .toMap()
+  }
+
+  private fun filterMetersForContext(
+    ctx: UnifiedSegmentContext,
+    meters: List<ArcGisFeature<ArcGisMeterAttrs>>,
+  ): List<ArcGisFeature<ArcGisMeterAttrs>> {
+    val range = parseAddressRange(ctx.blockLimits) ?: return meters
+    val addressBearingMeters = meters.filter { it.attributes.streetNum != null }
+    if (addressBearingMeters.isEmpty()) return meters
+
+    return addressBearingMeters.filter { meter ->
+      meter.attributes.streetNum?.toInt()?.let { range.contains(it) } == true
+    }
+  }
+
+  private fun meterSplitForContext(ctx: UnifiedSegmentContext, geometry: Geometry): MeterSplit? {
+    val range = parseAddressRange(ctx.blockLimits) ?: return null
+    if (range.high == range.low) return null
+
+    val evidence = ctx.meterEvidence.filter { range.contains(it.address) }
+    if (evidence.isEmpty()) return null
+
+    val firstMeterAddress = evidence.minOf { it.address }
+    val addressGap = firstMeterAddress - range.low
+    if (addressGap < MIN_METER_SPLIT_ADDRESS_GAP) return null
+
+    val addressStep = if (range.low % 2 == firstMeterAddress % 2) 2 else 1
+    val openEnd = firstMeterAddress - addressStep
+    if (openEnd < range.low || firstMeterAddress > range.high) return null
+
+    val projectedFraction =
+      evidence
+        .filter { it.address == firstMeterAddress }
+        .mapNotNull { evidencePoint ->
+          val lat = evidencePoint.latitude ?: return@mapNotNull null
+          val lng = evidencePoint.longitude ?: return@mapNotNull null
+          projectFractionOnGeometry(lat, lng, geometry)
+        }
+        .minOrNull()
+    val addressFraction = addressGap.toDouble() / (range.high - range.low).toDouble()
+    val splitFraction = (projectedFraction ?: addressFraction).coerceIn(0.05, 0.95)
+    val splitGeometry = splitGeometryAtFraction(geometry, splitFraction) ?: return null
+
+    val lowAddressesBeforeSplit = projectedFraction == null || splitFraction >= 0.5
+    val openRange = range.display(range.low, openEnd)
+    val meteredRange = range.display(firstMeterAddress, range.high)
+
+    return if (lowAddressesBeforeSplit) {
+      MeterSplit(
+        openRange = openRange,
+        meteredRange = meteredRange,
+        openGeometry = splitGeometry.first,
+        meteredGeometry = splitGeometry.second,
+      )
+    } else {
+      MeterSplit(
+        openRange = openRange,
+        meteredRange = meteredRange,
+        openGeometry = splitGeometry.second,
+        meteredGeometry = splitGeometry.first,
+      )
+    }
+  }
+
+  private fun splitGeometryAtFraction(
+    geometry: Geometry,
+    fraction: Double,
+  ): Pair<Geometry, Geometry>? {
+    val coords = geometry.coordinates
+    if (coords.size < 2) return null
+
+    val totalLength = geometryLengthUnits(coords)
+    if (totalLength <= 0.0) return null
+
+    val target = totalLength * fraction.coerceIn(0.0, 1.0)
+    var traversed = 0.0
+    for (i in 0 until coords.size - 1) {
+      val a = coords[i]
+      val b = coords[i + 1]
+      if (a.size < 2 || b.size < 2) continue
+      val segmentLength = segmentLengthUnits(a, b)
+      if (segmentLength <= 0.0) continue
+
+      if (traversed + segmentLength >= target) {
+        val t = ((target - traversed) / segmentLength).coerceIn(0.0, 1.0)
+        val splitPoint = listOf(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+        val before = coords.take(i + 1) + listOf(splitPoint)
+        val after = listOf(splitPoint) + coords.drop(i + 1)
+        return Geometry(geometry.type, before) to Geometry(geometry.type, after)
+      }
+
+      traversed += segmentLength
+    }
+
+    return null
+  }
+
+  private fun projectFractionOnGeometry(
+    latitude: Double,
+    longitude: Double,
+    geometry: Geometry,
+  ): Double? {
+    val coords = geometry.coordinates
+    if (coords.size < 2) return null
+
+    val totalLength = geometryLengthUnits(coords)
+    if (totalLength <= 0.0) return null
+
+    var traversed = 0.0
+    var bestDistance = Double.MAX_VALUE
+    var bestFraction = 0.0
+
+    for (i in 0 until coords.size - 1) {
+      val a = coords[i]
+      val b = coords[i + 1]
+      if (a.size < 2 || b.size < 2) continue
+      val segmentLength = segmentLengthUnits(a, b)
+      if (segmentLength <= 0.0) continue
+
+      val meanLat = (toRadians(a[1]) + toRadians(b[1])) / 2
+      val dx = (b[0] - a[0]) * cos(meanLat)
+      val dy = b[1] - a[1]
+      val px = (longitude - a[0]) * cos(meanLat)
+      val py = latitude - a[1]
+      val t = ((px * dx + py * dy) / (dx * dx + dy * dy)).coerceIn(0.0, 1.0)
+      val projX = dx * t
+      val projY = dy * t
+      val distance = (px - projX) * (px - projX) + (py - projY) * (py - projY)
+      if (distance < bestDistance) {
+        bestDistance = distance
+        bestFraction = (traversed + segmentLength * t) / totalLength
+      }
+
+      traversed += segmentLength
+    }
+
+    return bestFraction
+  }
+
+  private fun geometryLengthUnits(coords: List<List<Double>>): Double {
+    var total = 0.0
+    for (i in 0 until coords.size - 1) {
+      val a = coords[i]
+      val b = coords[i + 1]
+      if (a.size < 2 || b.size < 2) continue
+      total += segmentLengthUnits(a, b)
+    }
+    return total
+  }
+
+  private fun segmentLengthUnits(a: List<Double>, b: List<Double>): Double {
+    val meanLat = (toRadians(a[1]) + toRadians(b[1])) / 2
+    val dx = (b[0] - a[0]) * cos(meanLat)
+    val dy = b[1] - a[1]
+    return sqrt(dx * dx + dy * dy)
+  }
+
+  private fun parseAddressRange(blockLimits: String?): AddressRange? {
+    val parts = blockLimits?.split("-") ?: return null
+    if (parts.size != 2) return null
+    val from = parts[0].trim().toIntOrNull() ?: return null
+    val to = parts[1].trim().toIntOrNull() ?: return null
+    return AddressRange(from, to)
+  }
+
+  private fun normalizeStreetName(streetName: String): String =
+    streetName.uppercase().replace(Regex("[^A-Z0-9]+"), " ").trim()
+
+  private fun String.toExclusionSide(): StreetSide? =
+    when (trim().uppercase()) {
+      "L",
+      "LEFT" -> StreetSide.LEFT
+
+      "R",
+      "RIGHT" -> StreetSide.RIGHT
+
+      else -> null
+    }
+
+  private fun isZeroAddressRange(blockLimits: String?): Boolean {
+    val range = parseAddressRange(blockLimits) ?: return false
+    return range.from == 0 && range.to == 0
   }
 
   // ── Regulation mapping ──
@@ -1038,6 +1306,7 @@ class ParkingRepositoryImpl(
       blockLimits = spot.blockLimits,
       neighborhood = spot.neighborhood,
       rppAreas = spot.rppAreas,
+      hasKnownParkingRules = spot.hasKnownParkingRules,
       sweepingCnn = spot.sweepingCnn,
       sweepingSide = spot.sweepingSide,
       sweepingSchedules =
@@ -1076,64 +1345,9 @@ private fun String.toTitleCase(): String =
     }
     .joinToString(" ")
 
-/**
- * Two geometries are nearby: endpoints within ~30m, OR the midpoint of one falls within ~30m of the
- * other's polyline (handles containment/overlap).
- */
-private fun geometriesAdjacent(a: Geometry?, b: Geometry?): Boolean {
-  if (a == null || b == null) return false
-  val ac = a.coordinates
-  val bc = b.coordinates
-  if (ac.isEmpty() || bc.isEmpty()) return false
-
-  val t = 0.0003 // ~30m at SF latitude
-
-  // Endpoint adjacency
-  val ae = listOf(ac.first(), ac.last())
-  val be = listOf(bc.first(), bc.last())
-  if (
-    ae.any { p ->
-      be.any { q ->
-        p.size >= 2 &&
-          q.size >= 2 &&
-          kotlin.math.abs(p[0] - q[0]) < t &&
-          kotlin.math.abs(p[1] - q[1]) < t
-      }
-    }
-  )
-    return true
-
-  // Midpoint-near-line: one segment contained within or overlapping the other
-  val am = ac[ac.size / 2]
-  val bm = bc[bc.size / 2]
-  return pointNearPolyline(am, bc, t) || pointNearPolyline(bm, ac, t)
-}
-
-private fun pointNearPolyline(pt: List<Double>, line: List<List<Double>>, t: Double): Boolean {
-  if (pt.size < 2) return false
-  val px = pt[0]
-  val py = pt[1]
-  for (i in 0 until line.size - 1) {
-    val ax = line[i][0]
-    val ay = line[i][1]
-    val bx = line[i + 1][0]
-    val by = line[i + 1][1]
-    val dx = bx - ax
-    val dy = by - ay
-    val lenSq = dx * dx + dy * dy
-    if (lenSq == 0.0) continue
-    val ct = (((px - ax) * dx + (py - ay) * dy) / lenSq).coerceIn(0.0, 1.0)
-    if (kotlin.math.abs(px - (ax + ct * dx)) < t && kotlin.math.abs(py - (ay + ct * dy)) < t)
-      return true
-  }
-  return false
-}
-
-/** Merges two "from-to" block limit strings into a combined range. */
-private fun mergeBlockLimits(a: String, b: String): String {
-  val nums = (a.split("-") + b.split("-")).mapNotNull { it.trim().toIntOrNull() }
-  if (nums.isEmpty()) return a
-  return "${nums.min()}-${nums.max()}"
-}
-
-@Serializable private data class ExclusionEntry(val cnn: String, val street: String = "")
+@Serializable
+private data class ExclusionEntry(
+  val cnn: String,
+  val street: String = "",
+  val side: String? = null,
+)

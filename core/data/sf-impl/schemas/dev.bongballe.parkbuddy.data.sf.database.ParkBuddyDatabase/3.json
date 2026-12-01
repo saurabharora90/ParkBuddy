@@ -1,0 +1,207 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 3,
+    "identityHash": "8e596fc9e89c5ca627944d7a8ed80a2f",
+    "entities": [
+      {
+        "tableName": "parking_spots",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`objectId` TEXT NOT NULL, `geometry` TEXT NOT NULL, `centerlineGeometry` TEXT, `streetName` TEXT, `blockLimits` TEXT, `neighborhood` TEXT, `rppAreas` TEXT NOT NULL, `hasKnownParkingRules` INTEGER NOT NULL, `timeline` TEXT NOT NULL, `sweepingCnn` TEXT, `sweepingSide` TEXT, PRIMARY KEY(`objectId`))",
+        "fields": [
+          {
+            "fieldPath": "objectId",
+            "columnName": "objectId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "geometry",
+            "columnName": "geometry",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "centerlineGeometry",
+            "columnName": "centerlineGeometry",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "streetName",
+            "columnName": "streetName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "blockLimits",
+            "columnName": "blockLimits",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "neighborhood",
+            "columnName": "neighborhood",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "rppAreas",
+            "columnName": "rppAreas",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hasKnownParkingRules",
+            "columnName": "hasKnownParkingRules",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timeline",
+            "columnName": "timeline",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sweepingCnn",
+            "columnName": "sweepingCnn",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sweepingSide",
+            "columnName": "sweepingSide",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "objectId"
+          ]
+        }
+      },
+      {
+        "tableName": "sweeping_schedules",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`parkingSpotId` TEXT NOT NULL, `weekday` TEXT NOT NULL, `fromHour` INTEGER NOT NULL, `toHour` INTEGER NOT NULL, `week1` INTEGER NOT NULL, `week2` INTEGER NOT NULL, `week3` INTEGER NOT NULL, `week4` INTEGER NOT NULL, `week5` INTEGER NOT NULL, `holidays` INTEGER NOT NULL, PRIMARY KEY(`parkingSpotId`, `weekday`, `fromHour`, `toHour`), FOREIGN KEY(`parkingSpotId`) REFERENCES `parking_spots`(`objectId`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "parkingSpotId",
+            "columnName": "parkingSpotId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "weekday",
+            "columnName": "weekday",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fromHour",
+            "columnName": "fromHour",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "toHour",
+            "columnName": "toHour",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "week1",
+            "columnName": "week1",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "week2",
+            "columnName": "week2",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "week3",
+            "columnName": "week3",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "week4",
+            "columnName": "week4",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "week5",
+            "columnName": "week5",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "holidays",
+            "columnName": "holidays",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "parkingSpotId",
+            "weekday",
+            "fromHour",
+            "toHour"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_sweeping_schedules_parkingSpotId",
+            "unique": false,
+            "columnNames": [
+              "parkingSpotId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_sweeping_schedules_parkingSpotId` ON `${TABLE_NAME}` (`parkingSpotId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "parking_spots",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "parkingSpotId"
+            ],
+            "referencedColumns": [
+              "objectId"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "user_preferences",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `rppZone` TEXT, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rppZone",
+            "columnName": "rppZone",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '8e596fc9e89c5ca627944d7a8ed80a2f')"
+    ]
+  }
+}
