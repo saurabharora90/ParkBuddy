@@ -148,6 +148,52 @@ class LocationUtilsTest {
     assertThat(side).isEqualTo(StreetSide.LEFT)
   }
 
+  @Test
+  fun `bearingDeltaToPolyline treats opposite street directions as aligned`() {
+    val eastboundDelta =
+      LocationUtils.bearingDeltaToPolyline(
+        latitude = 37.775,
+        longitude = -122.419,
+        bearingDegrees = 90.0,
+        geometry = westToEastCenterline,
+      )
+    val westboundDelta =
+      LocationUtils.bearingDeltaToPolyline(
+        latitude = 37.775,
+        longitude = -122.419,
+        bearingDegrees = 270.0,
+        geometry = westToEastCenterline,
+      )
+    val northboundDelta =
+      LocationUtils.bearingDeltaToPolyline(
+        latitude = 37.775,
+        longitude = -122.419,
+        bearingDegrees = 0.0,
+        geometry = westToEastCenterline,
+      )
+
+    assertThat(eastboundDelta).isWithin(1.0).of(0.0)
+    assertThat(westboundDelta).isWithin(1.0).of(0.0)
+    assertThat(northboundDelta).isWithin(1.0).of(90.0)
+  }
+
+  @Test
+  fun `polylineBearingDelta treats reversed matching streets as aligned`() {
+    val reversedWestToEast =
+      Geometry(type = "LineString", coordinates = westToEastCenterline.coordinates.reversed())
+
+    val delta = LocationUtils.polylineBearingDelta(westToEastCenterline, reversedWestToEast)
+
+    assertThat(delta).isWithin(1.0).of(0.0)
+  }
+
+  @Test
+  fun `polylineBearingDelta detects cross streets`() {
+    val delta = LocationUtils.polylineBearingDelta(westToEastCenterline, southToNorthCenterline)
+
+    assertThat(delta).isWithin(1.0).of(90.0)
+  }
+
   // ── calculateDistanceToPolyline ──
 
   @Test
